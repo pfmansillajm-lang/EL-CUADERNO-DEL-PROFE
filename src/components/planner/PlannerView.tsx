@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { type User } from 'firebase/auth';
 import {
+  ArrowLeft,
   Building2,
   CalendarRange,
   CheckCircle2,
@@ -8,7 +9,6 @@ import {
   CloudUpload,
   Loader2,
   LogOut,
-  Puzzle,
   Users,
   X,
 } from 'lucide-react';
@@ -57,8 +57,9 @@ import {
   savePlannerMicrocycle,
   savePlannerSession,
 } from '../../services/plannerBuilderRepository';
-import { PlannerBuilderView } from './PlannerBuilderView';
+import { BuilderSubView, PlannerBuilderView } from './PlannerBuilderView';
 import { PlannerClubsSection } from './PlannerClubsSection';
+import { PlannerProjectsHome } from './PlannerProjectsHome';
 import { PlannerSeasonsSection } from './PlannerSeasonsSection';
 import { PlannerTeamsSection } from './PlannerTeamsSection';
 
@@ -67,7 +68,8 @@ interface PlannerViewProps {
   onNavigate: (route: RouteId) => void;
 }
 
-type PlannerTab = 'clubs' | 'teams' | 'seasons' | 'builder';
+type PlannerViewMode = 'projects' | 'project' | 'settings';
+type SettingsTab = 'clubs' | 'teams' | 'seasons';
 
 function parseReadableError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
@@ -93,7 +95,10 @@ function parseReadableError(error: unknown): string {
 }
 
 export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
-  const [activeTab, setActiveTab] = useState<PlannerTab>('clubs');
+  const [viewMode, setViewMode] = useState<PlannerViewMode>('projects');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('clubs');
+  const [projectInitialView, setProjectInitialView] = useState<BuilderSubView>('overview');
+  const [projectOpenSeq, setProjectOpenSeq] = useState<number>(0);
   const [teamsClubFilter, setTeamsClubFilter] = useState<string>('all');
   const [seasonsTeamFilter, setSeasonsTeamFilter] = useState<string>('all');
   const [builderSeasonId, setBuilderSeasonId] = useState<string>('');
@@ -173,18 +178,19 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
     void refreshData();
   }, [refreshData]);
 
-  const activeClubsCount = useMemo(
-    () => clubs.filter((c) => !c.archived && c.active).length,
-    [clubs]
-  );
-  const activeTeamsCount = useMemo(
-    () => teams.filter((t) => !t.archived).length,
-    [teams]
-  );
-  const activeSeasonsCount = useMemo(
-    () => seasons.filter((s) => !s.archived).length,
-    [seasons]
-  );
+  const openProject = (seasonId: string, initialView: BuilderSubView = 'overview') => {
+    setBuilderSeasonId(seasonId);
+    setProjectInitialView(initialView);
+    setProjectOpenSeq((n) => n + 1);
+    setViewMode('project');
+  };
+
+  const openSettings = (tab: SettingsTab = 'clubs') => {
+    setSettingsTab(tab);
+    setViewMode('settings');
+  };
+
+  const openedProject = seasons.find((s) => s.id === builderSeasonId) || seasons[0];
 
   const handleConnectGoogle = async () => {
     setAuthBusy(true);
@@ -374,9 +380,9 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
   };
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="space-y-5 pb-10">
       {/* Breadcrumb */}
-      <nav aria-label="Ruta de navegación" className="flex items-center gap-2 text-xs text-[#66756F]">
+      <nav aria-label="Ruta de navegación" className="flex flex-wrap items-center gap-2 text-xs text-[#66756F]">
         <button
           type="button"
           onClick={() => onNavigate('inicio')}
@@ -385,54 +391,89 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
           Inicio
         </button>
         <span aria-hidden="true">/</span>
-        <span className="text-[#131B18] font-medium">Planificador</span>
+        {viewMode === 'projects' ? (
+          <span className="text-[#131B18] font-medium">Planificador</span>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setViewMode('projects')}
+              className="hover:text-[#14532D] transition-colors"
+            >
+              Planificador
+            </button>
+            <span aria-hidden="true">/</span>
+            <span className="text-[#131B18] font-medium truncate max-w-[260px]">
+              {viewMode === 'project'
+                ? openedProject?.name || 'Proyecto'
+                : 'Contexto y configuración'}
+            </span>
+          </>
+        )}
       </nav>
 
-      {/* Header */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-[#14532D]">
-            Módulo 03 · Etapas 1 y 2A: Estructura y constructor flexible
-          </p>
+      {/* Header (compacto y orientado a proyectos; dentro de un proyecto abierto el encabezado lo aporta PlannerBuilderView) */}
+      {viewMode === 'projects' && (
+        <header className="space-y-1">
+          <p className="text-xs font-medium text-[#14532D]">Planificador</p>
           <h1 className="font-display font-bold text-2xl sm:text-3xl text-[#131B18] tracking-tight">
-            Planificador
+            Mis proyectos
           </h1>
           <p className="text-sm text-[#43504B] max-w-2xl">
-            Organizá clubes, equipos y temporadas, y diseñá tu propia estructura tipo rompecabezas
-            con bloques, microciclos, semanas, sesiones y consulta rápida en cancha.
+            Entrá directo a tu proyecto deportivo para ver la planificación general, organizar
+            semanas y sesiones o abrir la consulta rápida en cancha.
           </p>
-        </div>
-      </header>
+        </header>
+      )}
 
-      {/* Sync status bar (reuses existing Google Auth + Firestore without altering Drive card) */}
+      {viewMode === 'settings' && (
+        <header className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setViewMode('projects')}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] hover:underline"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Volver a Mis proyectos
+          </button>
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-[#66756F]">Configuración secundaria</p>
+            <h1 className="font-display font-bold text-2xl text-[#131B18] tracking-tight">
+              Contexto y configuración
+            </h1>
+            <p className="text-sm text-[#43504B] max-w-2xl">
+              Administrá tus clubes, equipos, categorías y temporadas. Los cambios se aplican
+              directamente a tus proyectos existentes sin duplicar registros.
+            </p>
+          </div>
+        </header>
+      )}
+
+      {/* Compact sync status strip (reuses existing Google Auth + Firestore without altering Drive card) */}
       <div
-        className={`rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+        className={`rounded-xl border px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
           cloudUid
             ? 'bg-white border-[#CFE0D5] text-[#131B18]'
             : 'bg-white border-[#E0E5E2] text-[#43504B]'
         }`}
       >
-        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <Cloud
-            className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
+            className={`w-3.5 h-3.5 shrink-0 ${
               cloudUid ? 'text-[#14532D]' : 'text-[#66756F]'
             }`}
           />
-          <div className="min-w-0">
-            {cloudUid ? (
-              <p className="leading-snug">
-                <span className="font-semibold text-[#14532D]">Sincronización en la nube activa</span>
-                {googleUser?.email ? ` · ${googleUser.email}` : ''} — Tus clubes, equipos y
-                temporadas se guardan en privado para acceder desde computadora, tablet y teléfono.
-              </p>
-            ) : (
-              <p className="leading-snug">
-                <span className="font-semibold text-[#131B18]">Modo local en este dispositivo.</span>{' '}
-                Conectá tu cuenta de Google para sincronizar tu Planificador en la nube sin duplicar
-                registros.
-              </p>
-            )}
-          </div>
+          {cloudUid ? (
+            <p className="leading-snug truncate">
+              <span className="font-semibold text-[#14532D]">Nube activa</span>
+              {googleUser?.email ? ` · ${googleUser.email}` : ''}
+            </p>
+          ) : (
+            <p className="leading-snug">
+              <span className="font-semibold text-[#131B18]">Modo local.</span>{' '}
+              Conectá tu cuenta Google para ver y sincronizar tus proyectos en la nube.
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {cloudUid ? (
@@ -440,9 +481,9 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
               type="button"
               disabled={authBusy}
               onClick={() => void handleDisconnectGoogle()}
-              className="px-3 py-1.5 min-h-[36px] rounded-lg border border-[#E0E5E2] bg-white text-xs font-medium text-[#43504B] hover:text-[#9E2A2B] hover:border-[#E5B8B8] inline-flex items-center gap-1.5"
+              className="px-2.5 py-1 min-h-[30px] rounded-lg border border-[#E0E5E2] bg-white text-[11px] font-medium text-[#43504B] hover:text-[#9E2A2B] hover:border-[#E5B8B8] inline-flex items-center gap-1"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-3 h-3" />
               Desconectar
             </button>
           ) : (
@@ -450,10 +491,14 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
               type="button"
               disabled={authBusy}
               onClick={() => void handleConnectGoogle()}
-              className="px-3.5 py-1.5 min-h-[36px] rounded-lg bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
+              className="px-3 py-1 min-h-[32px] rounded-lg bg-[#14532D] hover:bg-[#0F3F22] text-white text-[11px] font-medium inline-flex items-center gap-1.5 disabled:opacity-60"
             >
-              {authBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cloud className="w-3.5 h-3.5" />}
-              Conectar cuenta Google
+              {authBusy ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Cloud className="w-3 h-3" />
+              )}
+              Conectar Google
             </button>
           )}
         </div>
@@ -485,40 +530,6 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
         </div>
       )}
 
-      {/* Summary counters */}
-      <div className="grid grid-cols-3 gap-3 sm:gap-4">
-        <button
-          type="button"
-          onClick={() => setActiveTab('clubs')}
-          className="text-left bg-white border border-[#E0E5E2] rounded-xl p-4 hover:border-[#14532D]/40 transition-colors"
-        >
-          <p className="text-xs text-[#66756F]">Clubes activos</p>
-          <p className="font-mono tabular-nums text-2xl font-semibold text-[#14532D] mt-1">
-            {activeClubsCount}
-          </p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('teams')}
-          className="text-left bg-white border border-[#E0E5E2] rounded-xl p-4 hover:border-[#14532D]/40 transition-colors"
-        >
-          <p className="text-xs text-[#66756F]">Equipos activos</p>
-          <p className="font-mono tabular-nums text-2xl font-semibold text-[#131B18] mt-1">
-            {activeTeamsCount}
-          </p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('seasons')}
-          className="text-left bg-white border border-[#E0E5E2] rounded-xl p-4 hover:border-[#14532D]/40 transition-colors"
-        >
-          <p className="text-xs text-[#66756F]">Temporadas activas</p>
-          <p className="font-mono tabular-nums text-2xl font-semibold text-[#7A4F0B] mt-1">
-            {activeSeasonsCount}
-          </p>
-        </button>
-      </div>
-
       {/* Feedback / Error banners */}
       {feedback && (
         <div className="rounded-xl border border-[#BFD8C7] bg-[#E9F2EC] px-4 py-3 text-sm text-[#14532D] flex items-center justify-between gap-3">
@@ -543,70 +554,89 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="border-b border-[#E0E5E2] flex gap-6 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveTab('clubs')}
-          className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 ${
-            activeTab === 'clubs'
-              ? 'border-[#14532D] text-[#14532D]'
-              : 'border-transparent text-[#66756F] hover:text-[#131B18]'
-          }`}
-        >
-          <Building2 className="w-4 h-4" />
-          Clubes ({clubs.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('teams')}
-          className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 ${
-            activeTab === 'teams'
-              ? 'border-[#14532D] text-[#14532D]'
-              : 'border-transparent text-[#66756F] hover:text-[#131B18]'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          Equipos y categorías ({teams.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('seasons')}
-          className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 ${
-            activeTab === 'seasons'
-              ? 'border-[#14532D] text-[#14532D]'
-              : 'border-transparent text-[#66756F] hover:text-[#131B18]'
-          }`}
-        >
-          <CalendarRange className="w-4 h-4" />
-          Temporadas ({seasons.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (!builderSeasonId && seasons[0]) setBuilderSeasonId(seasons[0].id);
-            setActiveTab('builder');
-          }}
-          className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 ${
-            activeTab === 'builder'
-              ? 'border-[#14532D] text-[#14532D]'
-              : 'border-transparent text-[#66756F] hover:text-[#131B18]'
-          }`}
-        >
-          <Puzzle className="w-4 h-4" />
-          Constructor ({planNodes.length + microcycles.length + sessions.length})
-        </button>
-      </div>
-
       {/* Main Content */}
       {loading ? (
         <div className="bg-white border border-[#E0E5E2] rounded-2xl p-10 text-center text-sm text-[#66756F] inline-flex items-center justify-center gap-2 w-full">
           <Loader2 className="w-4 h-4 animate-spin text-[#14532D]" />
-          Cargando estructura de planificación...
+          Cargando tus proyectos...
         </div>
+      ) : viewMode === 'projects' ? (
+        <PlannerProjectsHome
+          clubs={clubs}
+          teams={teams}
+          seasons={seasons}
+          nodes={planNodes}
+          microcycles={microcycles}
+          sessions={sessions}
+          onOpenProject={openProject}
+          onOpenSettings={openSettings}
+        />
+      ) : viewMode === 'project' ? (
+        <PlannerBuilderView
+          key={`proj-${projectOpenSeq}`}
+          clubs={clubs}
+          teams={teams}
+          seasons={seasons}
+          selectedSeasonId={builderSeasonId || seasons[0]?.id || ''}
+          onSelectSeason={setBuilderSeasonId}
+          nodes={planNodes}
+          microcycles={microcycles}
+          sessions={sessions}
+          ownerId={ownerId}
+          initialSubView={projectInitialView}
+          onSaveSeason={handleSaveSeason}
+          onSaveNode={handleSaveNode}
+          onDeleteNode={handleDeleteNode}
+          onSaveMicrocycle={handleSaveMicrocycle}
+          onDeleteMicrocycle={handleDeleteMicrocycle}
+          onSaveSession={handleSaveSession}
+          onDeleteSession={handleDeleteSession}
+          onBackToProjects={() => setViewMode('projects')}
+          onGoToSeasons={() => openSettings('seasons')}
+        />
       ) : (
-        <>
-          {activeTab === 'clubs' && (
+        <div className="space-y-5">
+          {/* Tabs de Contexto y configuración */}
+          <div className="border-b border-[#E0E5E2] flex gap-6 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setSettingsTab('clubs')}
+              className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 ${
+                settingsTab === 'clubs'
+                  ? 'border-[#14532D] text-[#14532D]'
+                  : 'border-transparent text-[#66756F] hover:text-[#131B18]'
+              }`}
+            >
+              <Building2 className="w-4 h-4" />
+              Clubes ({clubs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsTab('teams')}
+              className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 ${
+                settingsTab === 'teams'
+                  ? 'border-[#14532D] text-[#14532D]'
+                  : 'border-transparent text-[#66756F] hover:text-[#131B18]'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Equipos y categorías ({teams.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsTab('seasons')}
+              className={`pb-3 text-sm font-medium border-b-2 whitespace-nowrap min-h-[44px] inline-flex items-center gap-1.5 ${
+                settingsTab === 'seasons'
+                  ? 'border-[#14532D] text-[#14532D]'
+                  : 'border-transparent text-[#66756F] hover:text-[#131B18]'
+              }`}
+            >
+              <CalendarRange className="w-4 h-4" />
+              Temporadas ({seasons.length})
+            </button>
+          </div>
+
+          {settingsTab === 'clubs' && (
             <PlannerClubsSection
               clubs={clubs}
               teams={teams}
@@ -616,12 +646,12 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
               onDeleteClub={handleDeleteClub}
               onSelectClubTeams={(clubId) => {
                 setTeamsClubFilter(clubId);
-                setActiveTab('teams');
+                setSettingsTab('teams');
               }}
             />
           )}
 
-          {activeTab === 'teams' && (
+          {settingsTab === 'teams' && (
             <PlannerTeamsSection
               key={`teams-${teamsClubFilter}`}
               clubs={clubs}
@@ -636,13 +666,13 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
               onDeleteTeam={handleDeleteTeam}
               onSelectTeamSeasons={(teamId) => {
                 setSeasonsTeamFilter(teamId);
-                setActiveTab('seasons');
+                setSettingsTab('seasons');
               }}
-              onGoToClubs={() => setActiveTab('clubs')}
+              onGoToClubs={() => setSettingsTab('clubs')}
             />
           )}
 
-          {activeTab === 'seasons' && (
+          {settingsTab === 'seasons' && (
             <PlannerSeasonsSection
               key={`seasons-${seasonsTeamFilter}`}
               clubs={clubs}
@@ -652,47 +682,27 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
               initialTeamFilter={seasonsTeamFilter}
               onSaveSeason={handleSaveSeason}
               onDeleteSeason={handleDeleteSeason}
-              onGoToTeams={() => setActiveTab('teams')}
-              onOpenSeasonBuilder={(seasonId) => {
-                setBuilderSeasonId(seasonId);
-                setActiveTab('builder');
-              }}
+              onGoToTeams={() => setSettingsTab('teams')}
+              onOpenSeasonBuilder={(seasonId) => openProject(seasonId, 'overview')}
             />
           )}
-
-          {activeTab === 'builder' && (
-            <PlannerBuilderView
-              clubs={clubs}
-              teams={teams}
-              seasons={seasons}
-              selectedSeasonId={builderSeasonId || seasons[0]?.id || ''}
-              onSelectSeason={setBuilderSeasonId}
-              nodes={planNodes}
-              microcycles={microcycles}
-              sessions={sessions}
-              ownerId={ownerId}
-              onSaveNode={handleSaveNode}
-              onDeleteNode={handleDeleteNode}
-              onSaveMicrocycle={handleSaveMicrocycle}
-              onDeleteMicrocycle={handleDeleteMicrocycle}
-              onSaveSession={handleSaveSession}
-              onDeleteSession={handleDeleteSession}
-              onGoToSeasons={() => setActiveTab('seasons')}
-            />
-          )}
-        </>
+        </div>
       )}
 
-      {/* Hierarchy roadmap note */}
-      <p className="text-xs text-[#66756F] border-t border-[#E0E5E2] pt-4 leading-relaxed">
-        Estructura flexible activa:{' '}
-        <span className="font-medium text-[#131B18]">
-          Club → Equipo → Temporada → Piezas personalizadas → Microciclos → Sesiones → Bloques y
-          tareas
-        </span>
-        . En la próxima etapa se conectarán el selector directo de Mi Biblioteca y las citas
-        verificadas de Bibliografía.
-      </p>
+      {/* Nota discreta al pie */}
+      {viewMode === 'projects' && (
+        <p className="text-xs text-[#66756F] border-t border-[#E0E5E2] pt-4 leading-relaxed">
+          Tus clubes, equipos, categorías y temporadas se conservan intactos en{' '}
+          <button
+            type="button"
+            onClick={() => openSettings('clubs')}
+            className="font-medium text-[#14532D] hover:underline"
+          >
+            Contexto y configuración
+          </button>
+          . Cada temporada existente se abre aquí directamente como un proyecto deportivo.
+        </p>
+      )}
     </div>
   );
 }
