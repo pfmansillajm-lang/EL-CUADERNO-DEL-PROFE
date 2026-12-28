@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EL CUADERNO DEL PROFE</title>
+    <meta
+      name="description"
+      content="Planificación · Entrenamiento · Conocimiento. Herramienta personal de planificación deportiva, preparación física y metodología."
+    />
+    <meta property="og:title" content="EL CUADERNO DEL PROFE" />
+    <meta
+      property="og:description"
+      content="Planificación · Entrenamiento · Conocimiento"
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F6F7F6" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='none'%3E%3Crect x='1.5' y='1.5' width='37' height='37' rx='9.5' fill='%2314532D'/%3E%3Crect x='8.5' y='8' width='3.5' height='24' rx='1.75' fill='%23B5D3C0'/%3E%3Crect x='12' y='8' width='19.5' height='24' rx='2.5' stroke='%23FFFFFF' stroke-width='1.8'/%3E%3Cline x1='12.5' y1='20' x2='31' y2='20' stroke='%23C5DDD0' stroke-width='1.5'/%3E%3Ccircle cx='21.75' cy='20' r='4' stroke='%23FFFFFF' stroke-width='1.6'/%3E%3Ccircle cx='21.75' cy='20' r='1.2' fill='%23C5DDD0'/%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('elcuadernodelprofe.theme_mode.v1') || 'auto';
+          var isDark =
+            mode === 'dark' ||
+            (mode === 'auto' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var resolved = isDark ? 'dark' : 'light';
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.dataset.themeMode = mode;
+          document.documentElement.style.colorScheme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#0D1311' : '#F6F7F6');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F6F7F6] text-[#131B18] antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

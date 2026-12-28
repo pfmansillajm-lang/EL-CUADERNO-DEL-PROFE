@@ -1,0 +1,645 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isBoundedStringArray(listVal, maxLen) {
+      return listVal is list
+        && listVal.size() <= maxLen
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 160));
+    }
+
+    function isValidKnowledgeDoc(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'group', 'subtype', 'title', 'author', 'year', 'publisher',
+          'sport', 'sourceUrl', 'notebookLmOrigin', 'folderId', 'categoryIds',
+          'tags', 'relatedDocumentIds', 'notes', 'hasRealPagination', 'contentHash',
+          'version', 'pageCount', 'chunkCount', 'storageBackend', 'driveFileId',
+          'driveFileName', 'driveMimeType', 'driveWebViewLink', 'driveModifiedTime',
+          'driveSizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'group', 'subtype', 'title', 'author', 'year', 'publisher',
+          'sport', 'sourceUrl', 'notebookLmOrigin', 'importedFromNotebookLmAt',
+          'folderId', 'categoryIds', 'tags', 'relatedDocumentIds', 'notes',
+          'hasRealPagination', 'contentHash', 'version', 'pageCount', 'chunkCount',
+          'storageBackend', 'driveFileId', 'driveFileName', 'driveMimeType',
+          'driveWebViewLink', 'driveModifiedTime', 'driveSizeBytes',
+          'extractionWarning', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.group in ['original', 'elaborado']
+        && data.subtype is string && data.subtype.size() >= 1 && data.subtype.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.author is string && data.author.size() <= 240
+        && data.year is string && data.year.size() <= 20
+        && data.publisher is string && data.publisher.size() <= 200
+        && data.sport is string && data.sport.size() <= 80
+        && data.sourceUrl is string && data.sourceUrl.size() <= 1200
+        && data.notebookLmOrigin is string && data.notebookLmOrigin.size() <= 200
+        && (!('importedFromNotebookLmAt' in data) || (data.importedFromNotebookLmAt is string && data.importedFromNotebookLmAt.size() <= 60))
+        && data.folderId is string && data.folderId.size() <= 128
+        && isBoundedStringArray(data.categoryIds, 30)
+        && isBoundedStringArray(data.tags, 30)
+        && isBoundedStringArray(data.relatedDocumentIds, 50)
+        && data.notes is string && data.notes.size() <= 20000
+        && data.hasRealPagination is bool
+        && data.contentHash is string && data.contentHash.size() >= 1 && data.contentHash.size() <= 128
+        && data.version is number && data.version >= 1 && data.version <= 10000
+        && data.pageCount is number && data.pageCount >= 0 && data.pageCount <= 10000
+        && data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 10000
+        && data.storageBackend in ['drive', 'cloud-indexed', 'local']
+        && data.driveFileId is string && data.driveFileId.size() <= 200
+        && data.driveFileName is string && data.driveFileName.size() <= 300
+        && data.driveMimeType is string && data.driveMimeType.size() <= 160
+        && data.driveWebViewLink is string && data.driveWebViewLink.size() <= 1200
+        && data.driveModifiedTime is string && data.driveModifiedTime.size() <= 60
+        && data.driveSizeBytes is number && data.driveSizeBytes >= 0 && data.driveSizeBytes <= 200000000
+        && (!('extractionWarning' in data) || (data.extractionWarning is string && data.extractionWarning.size() <= 800))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKnowledgeChunk(data, userId) {
+      return data.keys().hasAll(['ownerId', 'chunkIndex', 'page', 'text', 'keywords', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'chunkIndex', 'page', 'text', 'keywords', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 10000
+        && data.page is number && data.page >= 0 && data.page <= 10000
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 4500
+        && isBoundedStringArray(data.keywords, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKnowledgeFolder(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'parentId', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'parentId', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.parentId is string && data.parentId.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidKnowledgeCategory(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'isDefault', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'isDefault', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.isDefault is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlanningSelection(data, userId) {
+      return data.keys().hasAll(['ownerId', 'label', 'notes', 'documents', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'label', 'notes', 'documents', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 200
+        && data.notes is string && data.notes.size() <= 4000
+        && data.documents is list && data.documents.size() <= 60
+        && (data.documents.size() == 0 || data.documents[0] is map)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidQueryHistoryEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'question', 'mode', 'scopeLabel', 'answerPreview',
+          'insufficientEvidenceWarning', 'consultedDocumentsCount',
+          'selectedDocumentIds', 'selectedDocuments', 'responseJson', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'question', 'mode', 'scopeLabel', 'answerPreview',
+          'insufficientEvidenceWarning', 'consultedDocumentsCount',
+          'selectedDocumentIds', 'selectedDocuments', 'responseJson', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 800
+        && data.mode in ['standard', 'comparison']
+        && data.scopeLabel is string && data.scopeLabel.size() <= 240
+        && data.answerPreview is string && data.answerPreview.size() <= 500
+        && data.insufficientEvidenceWarning is string && data.insufficientEvidenceWarning.size() <= 1500
+        && data.consultedDocumentsCount is number && data.consultedDocumentsCount >= 0 && data.consultedDocumentsCount <= 200
+        && isBoundedStringArray(data.selectedDocumentIds, 60)
+        && data.selectedDocuments is list && data.selectedDocuments.size() <= 60
+        && (data.selectedDocuments.size() == 0 || data.selectedDocuments[0] is map)
+        && data.responseJson is string && data.responseJson.size() >= 2 && data.responseJson.size() <= 220000
+        && data.createdAt is timestamp;
+    }
+
+    function isSafeLogoUrl(url) {
+      return url is string
+        && url.size() <= 60000
+        && (url.size() == 0
+          || url.matches('^https://.*')
+          || url.matches('^http://.*')
+          || url.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidPlannerClub(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'shortName', 'logoUrl', 'locality', 'province',
+          'address', 'sport', 'notes', 'active', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'shortName', 'logoUrl', 'locality', 'province',
+          'address', 'sport', 'notes', 'active', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.shortName is string && data.shortName.size() <= 40
+        && isSafeLogoUrl(data.logoUrl)
+        && data.locality is string && data.locality.size() <= 120
+        && data.province is string && data.province.size() <= 120
+        && data.address is string && data.address.size() <= 240
+        && data.sport is string && data.sport.size() >= 1 && data.sport.size() <= 80
+        && data.notes is string && data.notes.size() <= 4000
+        && data.active is bool
+        && data.archived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerCategory(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'clubId', 'name', 'ageRange', 'notes', 'isCustom', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clubId', 'name', 'ageRange', 'notes', 'isCustom', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.clubId is string && data.clubId.size() <= 128
+        && (data.clubId.size() == 0 || isValidId(data.clubId))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.ageRange is string && data.ageRange.size() <= 80
+        && data.notes is string && data.notes.size() <= 1000
+        && data.isCustom is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerTeam(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'clubId', 'categoryId', 'categoryName', 'name',
+          'birthYearOrAgeRange', 'modality', 'level', 'levelDetail',
+          'coachingStaff', 'approxPlayers', 'notes', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clubId', 'categoryId', 'categoryName', 'name',
+          'birthYearOrAgeRange', 'modality', 'level', 'levelDetail',
+          'coachingStaff', 'approxPlayers', 'notes', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && isValidId(data.clubId)
+        && isValidId(data.categoryId)
+        && data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 120
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.birthYearOrAgeRange is string && data.birthYearOrAgeRange.size() <= 80
+        && data.modality in ['futbol-11', 'futbol-7', 'futbol-5']
+        && data.level in ['formativo', 'amateur', 'competitivo', 'otro']
+        && data.levelDetail is string && data.levelDetail.size() <= 120
+        && data.coachingStaff is string && data.coachingStaff.size() <= 600
+        && data.approxPlayers is number && data.approxPlayers >= 0 && data.approxPlayers <= 200
+        && data.notes is string && data.notes.size() <= 4000
+        && data.archived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerSeason(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'clubId', 'teamId', 'categoryId', 'name', 'periodLabel',
+          'phase', 'startDate', 'endDate', 'generalObjectives', 'competitions',
+          'stages', 'notes', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clubId', 'teamId', 'categoryId', 'name', 'periodLabel',
+          'phase', 'startDate', 'endDate', 'generalObjectives', 'competitions',
+          'stages', 'notes', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && isValidId(data.clubId)
+        && isValidId(data.teamId)
+        && isValidId(data.categoryId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.periodLabel is string && data.periodLabel.size() <= 80
+        && data.phase in ['pretemporada', 'competencia', 'transicion']
+        && data.startDate is string && data.startDate.size() <= 20
+        && data.endDate is string && data.endDate.size() <= 20
+        && data.generalObjectives is string && data.generalObjectives.size() <= 4000
+        && data.competitions is string && data.competitions.size() <= 2000
+        && data.stages is list && data.stages.size() <= 30
+        && (data.stages.size() == 0 || data.stages[0] is map)
+        && data.notes is string && data.notes.size() <= 4000
+        && data.archived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerNode(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'clubId', 'teamId', 'seasonId', 'parentId', 'nodeKind',
+          'customLabel', 'name', 'description', 'objectives', 'startDate', 'endDate',
+          'order', 'collapsed', 'notes', 'referenceDocIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clubId', 'teamId', 'seasonId', 'parentId', 'nodeKind',
+          'customLabel', 'name', 'description', 'objectives', 'startDate', 'endDate',
+          'order', 'collapsed', 'notes', 'referenceDocIds', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && isValidId(data.clubId)
+        && isValidId(data.teamId)
+        && isValidId(data.seasonId)
+        && data.parentId is string && data.parentId.size() <= 128
+        && (data.parentId.size() == 0 || isValidId(data.parentId))
+        && data.nodeKind in ['macrociclo', 'etapa', 'periodo', 'bloque', 'mesociclo', 'semana', 'microciclo', 'personalizado']
+        && data.customLabel is string && data.customLabel.size() >= 1 && data.customLabel.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.description is string && data.description.size() <= 2000
+        && data.objectives is string && data.objectives.size() <= 4000
+        && data.startDate is string && data.startDate.size() <= 20
+        && data.endDate is string && data.endDate.size() <= 20
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.collapsed is bool
+        && data.notes is string && data.notes.size() <= 4000
+        && isBoundedStringArray(data.referenceDocIds, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerMicrocycle(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'clubId', 'teamId', 'seasonId', 'parentNodeId', 'order', 'number',
+          'name', 'periodLabel', 'startDate', 'endDate', 'physicalObjectives',
+          'technicalObjectives', 'tacticalObjectives', 'complementaryObjectives',
+          'loadDistribution', 'matchInfo', 'notes', 'days', 'referenceDocIds',
+          'collapsed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clubId', 'teamId', 'seasonId', 'parentNodeId', 'order', 'number',
+          'name', 'periodLabel', 'startDate', 'endDate', 'physicalObjectives',
+          'technicalObjectives', 'tacticalObjectives', 'complementaryObjectives',
+          'loadDistribution', 'matchInfo', 'notes', 'days', 'referenceDocIds',
+          'collapsed', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && isValidId(data.clubId)
+        && isValidId(data.teamId)
+        && isValidId(data.seasonId)
+        && data.parentNodeId is string && data.parentNodeId.size() <= 128
+        && (data.parentNodeId.size() == 0 || isValidId(data.parentNodeId))
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.number is number && data.number >= 0 && data.number <= 1000
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.periodLabel is string && data.periodLabel.size() <= 120
+        && data.startDate is string && data.startDate.size() <= 20
+        && data.endDate is string && data.endDate.size() <= 20
+        && data.physicalObjectives is string && data.physicalObjectives.size() <= 3000
+        && data.technicalObjectives is string && data.technicalObjectives.size() <= 3000
+        && data.tacticalObjectives is string && data.tacticalObjectives.size() <= 3000
+        && data.complementaryObjectives is string && data.complementaryObjectives.size() <= 3000
+        && data.loadDistribution is string && data.loadDistribution.size() <= 3000
+        && data.matchInfo is string && data.matchInfo.size() <= 1000
+        && data.notes is string && data.notes.size() <= 4000
+        && data.days is list && data.days.size() <= 14
+        && (data.days.size() == 0 || data.days[0] is map)
+        && isBoundedStringArray(data.referenceDocIds, 40)
+        && data.collapsed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerSession(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'clubId', 'teamId', 'seasonId', 'microcycleId', 'parentNodeId',
+          'order', 'name', 'date', 'schedule', 'durationMinutes', 'objectives',
+          'physicalContent', 'technicalContent', 'tacticalContent', 'plannedIntensity',
+          'volume', 'notes', 'blocks', 'referenceDocIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'clubId', 'teamId', 'seasonId', 'microcycleId', 'parentNodeId',
+          'order', 'name', 'date', 'schedule', 'durationMinutes', 'objectives',
+          'physicalContent', 'technicalContent', 'tacticalContent', 'plannedIntensity',
+          'volume', 'notes', 'blocks', 'referenceDocIds', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && isValidId(data.clubId)
+        && isValidId(data.teamId)
+        && isValidId(data.seasonId)
+        && data.microcycleId is string && data.microcycleId.size() <= 128
+        && (data.microcycleId.size() == 0 || isValidId(data.microcycleId))
+        && data.parentNodeId is string && data.parentNodeId.size() <= 128
+        && (data.parentNodeId.size() == 0 || isValidId(data.parentNodeId))
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.date is string && data.date.size() <= 20
+        && data.schedule is string && data.schedule.size() <= 80
+        && data.durationMinutes is number && data.durationMinutes >= 0 && data.durationMinutes <= 600
+        && data.objectives is string && data.objectives.size() <= 3000
+        && data.physicalContent is string && data.physicalContent.size() <= 3000
+        && data.technicalContent is string && data.technicalContent.size() <= 3000
+        && data.tacticalContent is string && data.tacticalContent.size() <= 3000
+        && data.plannedIntensity is string && data.plannedIntensity.size() <= 240
+        && data.volume is string && data.volume.size() <= 240
+        && data.notes is string && data.notes.size() <= 4000
+        && data.blocks is list && data.blocks.size() <= 25
+        && (data.blocks.size() == 0 || data.blocks[0] is map)
+        && isBoundedStringArray(data.referenceDocIds, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/kb_docs/{docId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(docId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(docId)
+        && isValidKnowledgeDoc(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(docId)
+        && isValidKnowledgeDoc(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'group', 'subtype', 'title', 'author', 'year', 'publisher', 'sport',
+          'sourceUrl', 'notebookLmOrigin', 'importedFromNotebookLmAt', 'folderId',
+          'categoryIds', 'tags', 'relatedDocumentIds', 'notes',
+          'hasRealPagination', 'contentHash', 'version', 'pageCount', 'chunkCount',
+          'storageBackend', 'driveFileId', 'driveFileName', 'driveMimeType',
+          'driveWebViewLink', 'driveModifiedTime', 'driveSizeBytes',
+          'extractionWarning', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(docId) && existing().ownerId == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn()
+          && request.auth.uid == userId
+          && isValidId(docId)
+          && isValidId(chunkId)
+          && exists(/databases/$(database)/documents/users/$(userId)/kb_docs/$(docId));
+        allow list: if isSignedIn()
+          && request.auth.uid == userId
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(docId)
+          && isValidId(chunkId)
+          && isValidKnowledgeChunk(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/kb_docs/$(docId));
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(docId)
+          && isValidId(chunkId)
+          && isValidKnowledgeChunk(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['chunkIndex', 'page', 'text', 'keywords', 'updatedAt'])
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/kb_docs/$(docId));
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(docId)
+          && isValidId(chunkId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    match /users/{userId}/kb_folders/{folderId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(folderId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(folderId)
+        && isValidKnowledgeFolder(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(folderId)
+        && isValidKnowledgeFolder(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'parentId']);
+      allow delete: if isVerifiedOwner(userId) && isValidId(folderId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/kb_categories/{categoryId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(categoryId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(categoryId)
+        && isValidKnowledgeCategory(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(categoryId)
+        && isValidKnowledgeCategory(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name']);
+      allow delete: if isVerifiedOwner(userId) && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/kb_selections/{selectionId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(selectionId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(selectionId)
+        && isValidPlanningSelection(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(selectionId)
+        && isValidPlanningSelection(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'notes', 'documents']);
+      allow delete: if isVerifiedOwner(userId) && isValidId(selectionId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/kb_query_history/{entryId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(entryId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(entryId)
+        && isValidQueryHistoryEntry(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedOwner(userId) && isValidId(entryId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/planner_clubs/{clubId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(clubId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(clubId)
+        && isValidPlannerClub(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(clubId)
+        && isValidPlannerClub(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortName', 'logoUrl', 'locality', 'province',
+          'address', 'sport', 'notes', 'active', 'archived', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(clubId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/planner_categories/{categoryId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(categoryId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(categoryId)
+        && isValidPlannerCategory(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(categoryId)
+        && isValidPlannerCategory(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clubId', 'name', 'ageRange', 'notes', 'isCustom', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/planner_teams/{teamId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(teamId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(teamId)
+        && isValidPlannerTeam(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(teamId)
+        && isValidPlannerTeam(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clubId', 'categoryId', 'categoryName', 'name', 'birthYearOrAgeRange',
+          'modality', 'level', 'levelDetail', 'coachingStaff', 'approxPlayers',
+          'notes', 'archived', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(teamId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/planner_seasons/{seasonId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(seasonId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(seasonId)
+        && isValidPlannerSeason(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(seasonId)
+        && isValidPlannerSeason(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clubId', 'teamId', 'categoryId', 'name', 'periodLabel', 'phase',
+          'startDate', 'endDate', 'generalObjectives', 'competitions',
+          'stages', 'notes', 'archived', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(seasonId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/planner_nodes/{nodeId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(nodeId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(nodeId)
+        && isValidPlannerNode(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(nodeId)
+        && isValidPlannerNode(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clubId', 'teamId', 'seasonId', 'parentId', 'nodeKind', 'customLabel',
+          'name', 'description', 'objectives', 'startDate', 'endDate', 'order',
+          'collapsed', 'notes', 'referenceDocIds', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(nodeId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/planner_microcycles/{microcycleId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(microcycleId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(microcycleId)
+        && isValidPlannerMicrocycle(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(microcycleId)
+        && isValidPlannerMicrocycle(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clubId', 'teamId', 'seasonId', 'parentNodeId', 'order', 'number',
+          'name', 'periodLabel', 'startDate', 'endDate', 'physicalObjectives',
+          'technicalObjectives', 'tacticalObjectives', 'complementaryObjectives',
+          'loadDistribution', 'matchInfo', 'notes', 'days', 'referenceDocIds',
+          'collapsed', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(microcycleId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/planner_sessions/{sessionId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(sessionId);
+      allow list: if isSignedIn() && request.auth.uid == userId && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(sessionId)
+        && isValidPlannerSession(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(sessionId)
+        && isValidPlannerSession(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clubId', 'teamId', 'seasonId', 'microcycleId', 'parentNodeId', 'order',
+          'name', 'date', 'schedule', 'durationMinutes', 'objectives',
+          'physicalContent', 'technicalContent', 'tacticalContent',
+          'plannedIntensity', 'volume', 'notes', 'blocks', 'referenceDocIds', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(sessionId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

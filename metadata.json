@@ -1,0 +1,6 @@
+{
+  "name": "Planificador 360",
+  "description": "Entrenador 360: herramienta integral de planificación deportiva, preparación física y metodología de entrenamiento para profesores de Educación Física y entrenadores de fútbol.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

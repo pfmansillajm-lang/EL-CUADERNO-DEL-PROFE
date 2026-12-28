@@ -1,0 +1,505 @@
+{
+  "entities": {
+    "KnowledgeDoc": {
+      "title": "KnowledgeDoc",
+      "description": "Bibliographic document metadata stored privately per authenticated coach. Original files stay in Google Drive or local IndexedDB; extracted text chunks live in the chunks subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "group": { "type": "string", "enum": ["original", "elaborado"] },
+        "subtype": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "author": { "type": "string", "maxLength": 240 },
+        "year": { "type": "string", "maxLength": 20 },
+        "publisher": { "type": "string", "maxLength": 200 },
+        "sport": { "type": "string", "maxLength": 80 },
+        "sourceUrl": { "type": "string", "maxLength": 1200 },
+        "notebookLmOrigin": { "type": "string", "maxLength": 200 },
+        "importedFromNotebookLmAt": { "type": "string", "maxLength": 60 },
+        "folderId": { "type": "string", "maxLength": 128 },
+        "categoryIds": { "type": "array" },
+        "tags": { "type": "array" },
+        "relatedDocumentIds": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 20000 },
+        "hasRealPagination": { "type": "boolean" },
+        "contentHash": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "number" },
+        "pageCount": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "storageBackend": { "type": "string", "enum": ["drive", "cloud-indexed", "local"] },
+        "driveFileId": { "type": "string", "maxLength": 200 },
+        "driveFileName": { "type": "string", "maxLength": 300 },
+        "driveMimeType": { "type": "string", "maxLength": 160 },
+        "driveWebViewLink": { "type": "string", "maxLength": 1200 },
+        "driveModifiedTime": { "type": "string", "maxLength": 60 },
+        "driveSizeBytes": { "type": "number" },
+        "extractionWarning": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "group",
+        "subtype",
+        "title",
+        "author",
+        "year",
+        "publisher",
+        "sport",
+        "sourceUrl",
+        "notebookLmOrigin",
+        "folderId",
+        "categoryIds",
+        "tags",
+        "relatedDocumentIds",
+        "notes",
+        "hasRealPagination",
+        "contentHash",
+        "version",
+        "pageCount",
+        "chunkCount",
+        "storageBackend",
+        "driveFileId",
+        "driveFileName",
+        "driveMimeType",
+        "driveWebViewLink",
+        "driveModifiedTime",
+        "driveSizeBytes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "KnowledgeChunk": {
+      "title": "KnowledgeChunk",
+      "description": "Indexed text fragment belonging to a parent KnowledgeDoc, preserving exact page number when known and normalized search keywords.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkIndex": { "type": "number" },
+        "page": { "type": "number" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 4500 },
+        "keywords": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "chunkIndex", "page", "text", "keywords", "updatedAt"]
+    },
+    "KnowledgeFolder": {
+      "title": "KnowledgeFolder",
+      "description": "User-defined hierarchical folder for organizing bibliography documents.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "parentId", "createdAt"]
+    },
+    "KnowledgeCategory": {
+      "title": "KnowledgeCategory",
+      "description": "Editable thematic category label for classifying documents.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "isDefault", "createdAt"]
+    },
+    "PlanningSelection": {
+      "title": "PlanningSelection",
+      "description": "Saved set of bibliographic documents linked for training planning.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "documents": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "label", "notes", "documents", "createdAt"]
+    },
+    "KnowledgeQueryHistoryEntry": {
+      "title": "KnowledgeQueryHistoryEntry",
+      "description": "Immutable snapshot of one of the coach's last 20 bibliography AI queries (including full structured response, citations, pages, and lightweight document references).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "question": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "mode": { "type": "string", "enum": ["standard", "comparison"] },
+        "scopeLabel": { "type": "string", "maxLength": 240 },
+        "answerPreview": { "type": "string", "maxLength": 500 },
+        "insufficientEvidenceWarning": { "type": "string", "maxLength": 1500 },
+        "consultedDocumentsCount": { "type": "number" },
+        "selectedDocumentIds": { "type": "array" },
+        "selectedDocuments": { "type": "array" },
+        "responseJson": { "type": "string", "minLength": 2, "maxLength": 220000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "question",
+        "mode",
+        "scopeLabel",
+        "answerPreview",
+        "insufficientEvidenceWarning",
+        "consultedDocumentsCount",
+        "selectedDocumentIds",
+        "selectedDocuments",
+        "responseJson",
+        "createdAt"
+      ]
+    },
+    "PlannerClub": {
+      "title": "PlannerClub",
+      "description": "Private club record belonging to a single authenticated coach in the Planificador module.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "shortName": { "type": "string", "maxLength": 40 },
+        "logoUrl": { "type": "string", "maxLength": 60000 },
+        "locality": { "type": "string", "maxLength": 120 },
+        "province": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 240 },
+        "sport": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "active": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "shortName",
+        "logoUrl",
+        "locality",
+        "province",
+        "address",
+        "sport",
+        "notes",
+        "active",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlannerCategory": {
+      "title": "PlannerCategory",
+      "description": "Custom or reusable team category/division defined by a coach (global or tied to a club).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clubId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ageRange": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "isCustom": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "clubId",
+        "name",
+        "ageRange",
+        "notes",
+        "isCustom",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlannerTeam": {
+      "title": "PlannerTeam",
+      "description": "Team/squad belonging to a club and category inside the Planificador module.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clubId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "birthYearOrAgeRange": { "type": "string", "maxLength": 80 },
+        "modality": { "type": "string", "enum": ["futbol-11", "futbol-7", "futbol-5"] },
+        "level": { "type": "string", "enum": ["formativo", "amateur", "competitivo", "otro"] },
+        "levelDetail": { "type": "string", "maxLength": 120 },
+        "coachingStaff": { "type": "string", "maxLength": 600 },
+        "approxPlayers": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "clubId",
+        "categoryId",
+        "categoryName",
+        "name",
+        "birthYearOrAgeRange",
+        "modality",
+        "level",
+        "levelDetail",
+        "coachingStaff",
+        "approxPlayers",
+        "notes",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlannerSeason": {
+      "title": "PlannerSeason",
+      "description": "Training season tied to a team and club, containing ordered preparation/competition stages.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clubId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "periodLabel": { "type": "string", "maxLength": 80 },
+        "phase": { "type": "string", "enum": ["pretemporada", "competencia", "transicion"] },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "generalObjectives": { "type": "string", "maxLength": 4000 },
+        "competitions": { "type": "string", "maxLength": 2000 },
+        "stages": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "clubId",
+        "teamId",
+        "categoryId",
+        "name",
+        "periodLabel",
+        "phase",
+        "startDate",
+        "endDate",
+        "generalObjectives",
+        "competitions",
+        "stages",
+        "notes",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlannerNode": {
+      "title": "PlannerNode",
+      "description": "Flexible structural container piece (etapa, bloque, periodo, mesociclo, semana, macrociclo, microciclo, personalizado) belonging to a season.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clubId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seasonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "nodeKind": {
+          "type": "string",
+          "enum": ["macrociclo", "etapa", "periodo", "bloque", "mesociclo", "semana", "microciclo", "personalizado"]
+        },
+        "customLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "objectives": { "type": "string", "maxLength": 4000 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "order": { "type": "number" },
+        "collapsed": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "referenceDocIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "clubId",
+        "teamId",
+        "seasonId",
+        "parentId",
+        "nodeKind",
+        "customLabel",
+        "name",
+        "description",
+        "objectives",
+        "startDate",
+        "endDate",
+        "order",
+        "collapsed",
+        "notes",
+        "referenceDocIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlannerMicrocycle": {
+      "title": "PlannerMicrocycle",
+      "description": "Operational microcycle/week linked to a season and optional container node, with flexible training/rest/match day schedule.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clubId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seasonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentNodeId": { "type": "string", "maxLength": 128 },
+        "order": { "type": "number" },
+        "number": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "periodLabel": { "type": "string", "maxLength": 120 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "physicalObjectives": { "type": "string", "maxLength": 3000 },
+        "technicalObjectives": { "type": "string", "maxLength": 3000 },
+        "tacticalObjectives": { "type": "string", "maxLength": 3000 },
+        "complementaryObjectives": { "type": "string", "maxLength": 3000 },
+        "loadDistribution": { "type": "string", "maxLength": 3000 },
+        "matchInfo": { "type": "string", "maxLength": 1000 },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "days": { "type": "array" },
+        "referenceDocIds": { "type": "array" },
+        "collapsed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "clubId",
+        "teamId",
+        "seasonId",
+        "parentNodeId",
+        "order",
+        "number",
+        "name",
+        "periodLabel",
+        "startDate",
+        "endDate",
+        "physicalObjectives",
+        "technicalObjectives",
+        "tacticalObjectives",
+        "complementaryObjectives",
+        "loadDistribution",
+        "matchInfo",
+        "notes",
+        "days",
+        "referenceDocIds",
+        "collapsed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlannerSession": {
+      "title": "PlannerSession",
+      "description": "Training session linked to a microcycle or flexible node, organized into customizable blocks and tasks/exercises.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clubId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seasonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "microcycleId": { "type": "string", "maxLength": 128 },
+        "parentNodeId": { "type": "string", "maxLength": 128 },
+        "order": { "type": "number" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "date": { "type": "string", "maxLength": 20 },
+        "schedule": { "type": "string", "maxLength": 80 },
+        "durationMinutes": { "type": "number" },
+        "objectives": { "type": "string", "maxLength": 3000 },
+        "physicalContent": { "type": "string", "maxLength": 3000 },
+        "technicalContent": { "type": "string", "maxLength": 3000 },
+        "tacticalContent": { "type": "string", "maxLength": 3000 },
+        "plannedIntensity": { "type": "string", "maxLength": 240 },
+        "volume": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "blocks": { "type": "array" },
+        "referenceDocIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "clubId",
+        "teamId",
+        "seasonId",
+        "microcycleId",
+        "parentNodeId",
+        "order",
+        "name",
+        "date",
+        "schedule",
+        "durationMinutes",
+        "objectives",
+        "physicalContent",
+        "technicalContent",
+        "tacticalContent",
+        "plannedIntensity",
+        "volume",
+        "notes",
+        "blocks",
+        "referenceDocIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/kb_docs/{docId}": {
+      "schema": { "$ref": "#/entities/KnowledgeDoc" },
+      "description": "Private bibliographic documents for a single authenticated user."
+    },
+    "/users/{userId}/kb_docs/{docId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/KnowledgeChunk" },
+      "description": "Indexed searchable text fragments linked to a parent KnowledgeDoc."
+    },
+    "/users/{userId}/kb_folders/{folderId}": {
+      "schema": { "$ref": "#/entities/KnowledgeFolder" },
+      "description": "Private folder hierarchy for organizing bibliographic documents."
+    },
+    "/users/{userId}/kb_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/KnowledgeCategory" },
+      "description": "Private editable categories for bibliographic documents."
+    },
+    "/users/{userId}/kb_selections/{selectionId}": {
+      "schema": { "$ref": "#/entities/PlanningSelection" },
+      "description": "Private saved bibliography selections for planning."
+    },
+    "/users/{userId}/kb_query_history/{entryId}": {
+      "schema": { "$ref": "#/entities/KnowledgeQueryHistoryEntry" },
+      "description": "Private rolling history of the authenticated user's last 20 bibliography AI queries."
+    },
+    "/users/{userId}/planner_clubs/{clubId}": {
+      "schema": { "$ref": "#/entities/PlannerClub" },
+      "description": "Private clubs owned by an authenticated coach in the Planificador module."
+    },
+    "/users/{userId}/planner_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/PlannerCategory" },
+      "description": "Private custom team categories owned by an authenticated coach."
+    },
+    "/users/{userId}/planner_teams/{teamId}": {
+      "schema": { "$ref": "#/entities/PlannerTeam" },
+      "description": "Private teams/squads associated with a club and category."
+    },
+    "/users/{userId}/planner_seasons/{seasonId}": {
+      "schema": { "$ref": "#/entities/PlannerSeason" },
+      "description": "Private seasons associated with a team, including stages for future microcycles."
+    },
+    "/users/{userId}/planner_nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/PlannerNode" },
+      "description": "Flexible structural container pieces belonging to a season."
+    },
+    "/users/{userId}/planner_microcycles/{microcycleId}": {
+      "schema": { "$ref": "#/entities/PlannerMicrocycle" },
+      "description": "Operational microcycles with customizable training/rest/match days."
+    },
+    "/users/{userId}/planner_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PlannerSession" },
+      "description": "Training sessions organized into customizable blocks and exercises/tasks."
+    }
+  }
+}
