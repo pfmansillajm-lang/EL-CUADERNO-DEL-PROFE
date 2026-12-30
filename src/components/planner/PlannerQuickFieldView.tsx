@@ -1,13 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckSquare,
   Clock,
+  Film,
+  Image as ImageIcon,
+  Library,
+  Loader2,
   Pencil,
   RotateCcw,
   Square,
   Users,
 } from 'lucide-react';
+import { LibraryItem, LibraryMediaRef } from '../../types/library';
+import { libraryRepository } from '../../services/libraryRepository';
 import { PlannerMicrocycle, PlannerSession } from '../../types/planner';
+import { PlannerTaskVideoControl } from './PlannerTaskVideoControl';
+import { resolveTaskExternalVideo } from './plannerLibraryBridge';
 
 interface PlannerQuickFieldViewProps {
   seasonName: string;
@@ -21,6 +29,82 @@ function formatDate(iso?: string): string {
   if (!iso) return '';
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+function FieldTaskMediaPlayer({
+  media,
+  title,
+}: {
+  media: LibraryMediaRef;
+  title: string;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    setMissing(false);
+
+    libraryRepository
+      .getMediaBlob(media.id)
+      .then((blob) => {
+        if (!active) return;
+        if (!blob) {
+          setUrl(null);
+          setMissing(true);
+          return;
+        }
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!active) return;
+        setUrl(null);
+        setMissing(true);
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [media.id]);
+
+  if (missing) {
+    return (
+      <p className="text-[11px] text-[#5B3B08] bg-[#FAF5EB] border border-[#EADBBF] rounded-lg px-3 py-2">
+        El recurso multimedia local (<strong>{media.name}</strong>) no está disponible en este
+        dispositivo. Los datos operativos del ejercicio están completos.
+      </p>
+    );
+  }
+
+  if (!url) {
+    return (
+      <p className="text-[11px] text-[#66756F] flex items-center gap-1.5 py-2">
+        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#14532D]" />
+        Cargando multimedia local...
+      </p>
+    );
+  }
+
+  return media.kind === 'video' ? (
+    <video
+      src={url}
+      controls
+      playsInline
+      preload="metadata"
+      className="w-full max-h-[260px] rounded-lg bg-black object-contain"
+    />
+  ) : (
+    <img
+      src={url}
+      alt={title}
+      className="w-full max-h-[260px] rounded-lg border border-[#E0E5E2] bg-[#F6F7F6] object-contain"
+    />
+  );
 }
 
 export function PlannerQuickFieldView({
@@ -37,6 +121,31 @@ export function PlannerQuickFieldView({
   );
   // Checkboxes solo locales de sesión en cancha (no alteran la planificación guardada)
   const [checkedKeys, setCheckedKeys] = useState<Record<string, boolean>>({});
+  // Índice de solo lectura de Mi Biblioteca local (IndexedDB de este dispositivo)
+  const [libraryById, setLibraryById] = useState<Map<string, LibraryItem>>(() => new Map());
+  const [openMediaTaskIds, setOpenMediaTaskIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let active = true;
+    libraryRepository
+      .listItems()
+      .then((items) => {
+        if (!active) return;
+        const map = new Map<string, LibraryItem>();
+        for (const item of items) map.set(item.id, item);
+        setLibraryById(map);
+      })
+      .catch(() => {
+        if (active) setLibraryById(new Map());
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleMedia = (taskId: string) => {
+    setOpenMediaTaskIds((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+  };
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === selectedId) ?? sessions[0] ?? null,
@@ -237,12 +346,24 @@ export function PlannerQuickFieldView({
                       {block.tasks.map((task) => {
                         const key = `${activeSession.id}:${task.id}`;
                         const checked = Boolean(checkedKeys[key]);
+                        const originItem = task.originLibraryItemId
+                          ? libraryById.get(task.originLibraryItemId)
+                          : undefined;
+                        const externalVideo = resolveTaskExternalVideo(task.notes, originItem);
+                        const hasLocalMediaRef = Boolean(originItem?.media);
+                        const notesIndicatesLocalMedia = /Multimedia local:/i.test(task.notes || '');
+                        const localMediaMissingOnDevice =
+                          Boolean(task.originLibraryItemId) &&
+                          notesIndicatesLocalMedia &&
+                          !hasLocalMediaRef;
+                        const mediaExpanded = Boolean(openMediaTaskIds[task.id]);
+
                         return (
                           <div
                             key={task.id}
-                            className={`rounded-xl border p-3.5 transition-colors ${
+                            className={`rounded-xl border p-3.5 transition-colors space-y-2.5 ${
                               checked
-                                ? 'border-[#C4D9CC] bg-[#E9F2EC] opacity-80'
+                                ? 'border-[#C4D9CC] bg-[#E9F2EC] opacity-85'
                                 : 'border-[#E0E5E2] bg-white'
                             }`}
                           >
@@ -257,13 +378,26 @@ export function PlannerQuickFieldView({
                                 <Square className="w-5 h-5 text-[#66756F] shrink-0 mt-0.5" />
                               )}
                               <div className="min-w-0 flex-1 space-y-1.5">
-                                <p
-                                  className={`text-sm font-semibold ${
-                                    checked ? 'line-through text-[#43504B]' : 'text-[#131B18]'
-                                  }`}
-                                >
-                                  {task.name}
-                                </p>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p
+                                    className={`text-sm font-semibold ${
+                                      checked ? 'line-through text-[#43504B]' : 'text-[#131B18]'
+                                    }`}
+                                  >
+                                    {task.name}
+                                  </p>
+                                  {task.originLibraryItemId && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#14532D] bg-[#E9F2EC] border border-[#C4D9CC] rounded px-1.5 py-0.5">
+                                      <Library className="w-2.5 h-2.5" />
+                                      Mi Biblioteca
+                                    </span>
+                                  )}
+                                </div>
+                                {task.objective && (
+                                  <p className="text-xs font-medium text-[#131B18]/85 leading-snug">
+                                    {task.objective}
+                                  </p>
+                                )}
                                 {task.description && (
                                   <p className="text-xs text-[#43504B] leading-relaxed whitespace-pre-wrap">
                                     {task.description}
@@ -290,10 +424,57 @@ export function PlannerQuickFieldView({
                                   </p>
                                 )}
                                 {task.notes && (
-                                  <p className="text-xs text-[#66756F] italic">{task.notes}</p>
+                                  <p className="text-xs text-[#66756F] italic whitespace-pre-wrap">
+                                    {task.notes}
+                                  </p>
                                 )}
                               </div>
                             </button>
+
+                            {/* Controles multimedia / plataforma original (fuera del botón de checkbox) */}
+                            {(hasLocalMediaRef || externalVideo || localMediaMissingOnDevice) && (
+                              <div className="pl-7 space-y-2.5">
+                                {externalVideo && (
+                                  <PlannerTaskVideoControl
+                                    meta={externalVideo}
+                                    title={task.name}
+                                  />
+                                )}
+
+                                {hasLocalMediaRef && originItem?.media && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleMedia(task.id)}
+                                    className="min-h-[34px] px-3 py-1 rounded-lg border border-[#C4D9CC] bg-[#F4F8F5] hover:bg-[#E9F2EC] text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5"
+                                  >
+                                    {originItem.media.kind === 'video' ? (
+                                      <Film className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <ImageIcon className="w-3.5 h-3.5" />
+                                    )}
+                                    {mediaExpanded
+                                      ? 'Ocultar recurso local'
+                                      : originItem.media.kind === 'video'
+                                        ? 'Ver video local'
+                                        : 'Ver imagen local'}
+                                  </button>
+                                )}
+
+                                {mediaExpanded && originItem?.media && (
+                                  <FieldTaskMediaPlayer
+                                    media={originItem.media}
+                                    title={task.name}
+                                  />
+                                )}
+
+                                {localMediaMissingOnDevice && (
+                                  <p className="text-[11px] text-[#5B3B08] bg-[#FAF5EB] border border-[#EADBBF] rounded-lg px-3 py-1.5">
+                                    Video/imagen local de Mi Biblioteca no disponible en este
+                                    dispositivo; la ficha operativa está completa.
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}

@@ -3,6 +3,8 @@ import {
   ArrowRight,
   CalendarRange,
   Check,
+  ExternalLink,
+  FileText,
   FolderPlus,
   Layers,
   Loader2,
@@ -17,14 +19,24 @@ import {
   PlannerMicrocycle,
   PlannerSession,
 } from '../../types/planner';
+import {
+  ALSINA_2027_PDF_URL,
+  ALSINA_2027_WEEKS,
+  buildAlsina2027ImportPlan,
+  isAlsina2027Project,
+} from '../../data/alsina2027PlanData';
 import { PLANNER_LIMITS } from '../../services/plannerRepository';
+import { PlannerAlsinaImportModal } from './PlannerAlsinaImportModal';
 
 interface PlannerProjectOverviewProps {
   season: Season;
   nodes: PlanNode[];
   microcycles: PlannerMicrocycle[];
   sessions: PlannerSession[];
+  ownerId?: string;
   onSaveSeason: (season: Season, isNew: boolean) => Promise<void>;
+  onSaveMicrocycle?: (micro: PlannerMicrocycle, isNew: boolean) => Promise<PlannerMicrocycle>;
+  onSaveSession?: (session: PlannerSession, isNew: boolean) => Promise<PlannerSession>;
   onImportSeasonStages: () => Promise<void>;
   onCreateNode: (defaultParentId: string) => void;
   onEditNode: (node: PlanNode) => void;
@@ -45,7 +57,10 @@ export function PlannerProjectOverview({
   nodes,
   microcycles,
   sessions,
+  ownerId = 'owner-local',
   onSaveSeason,
+  onSaveMicrocycle,
+  onSaveSession,
   onImportSeasonStages,
   onCreateNode,
   onEditNode,
@@ -60,6 +75,12 @@ export function PlannerProjectOverview({
   const [notesDraft, setNotesDraft] = useState(season.notes);
   const [savingSeason, setSavingSeason] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [showAlsinaImport, setShowAlsinaImport] = useState(false);
+
+  const showAlsinaCard = isAlsina2027Project(season);
+  const alsinaStatus = showAlsinaCard
+    ? buildAlsina2027ImportPlan(season, microcycles, sessions, ownerId)
+    : null;
 
   const rootNodes = nodes
     .filter((n) => !n.parentId)
@@ -111,6 +132,78 @@ export function PlannerProjectOverview({
 
   return (
     <div className="space-y-6">
+      {/* Fuente documental PDF e importación segura para Alsina 2027 */}
+      {showAlsinaCard && alsinaStatus && (
+        <section className="rounded-2xl border border-[#CFE0D5] bg-[#F4F8F5] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white border border-[#CFE0D5] text-[#14532D] flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <h3 className="font-display font-bold text-sm sm:text-base text-[#131B18]">
+                Documento base: Planificación Alsina 2027 (PDF)
+              </h3>
+              <p className="text-xs text-[#43504B] leading-relaxed">
+                {alsinaStatus.weeksToCreate === 0 && !alsinaStatus.hasSeasonUpdates ? (
+                  <>
+                    Las <strong>{ALSINA_2027_WEEKS.length} semanas</strong> base del PDF ya están
+                    incorporadas en este proyecto. El PDF original permanece disponible como fuente
+                    documental.
+                  </>
+                ) : (
+                  <>
+                    Estructura verificada de <strong>7 semanas</strong> (07/12/2026 – 24/01/2027),
+                    semana tipo MD-5/MD-4/MD-2/MD-1 + domingo MD sin sesión y 4 bloques (18/25/45/13
+                    min). Pendientes de incorporar: <strong>{alsinaStatus.weeksToCreate}</strong>{' '}
+                    semanas y <strong>{alsinaStatus.sessionsToCreate}</strong> sesiones.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href={ALSINA_2027_PDF_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[38px] px-3.5 rounded-lg border border-[#CFE0D5] bg-white hover:border-[#14532D] text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5"
+            >
+              Ver PDF original
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+            {onSaveMicrocycle && onSaveSession && (
+              <button
+                type="button"
+                onClick={() => setShowAlsinaImport(true)}
+                className="min-h-[38px] px-3.5 rounded-lg bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                {alsinaStatus.weeksToCreate === 0 && !alsinaStatus.hasSeasonUpdates
+                  ? 'Revisar vista previa'
+                  : 'Revisar e importar PDF'}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {showAlsinaImport && onSaveMicrocycle && onSaveSession && (
+        <PlannerAlsinaImportModal
+          season={season}
+          existingMicrocycles={microcycles}
+          existingSessions={sessions}
+          ownerId={ownerId}
+          onSaveSeason={onSaveSeason}
+          onSaveMicrocycle={onSaveMicrocycle}
+          onSaveSession={onSaveSession}
+          onClose={() => setShowAlsinaImport(false)}
+          onCompleted={() => {
+            setShowAlsinaImport(false);
+            onGoToWeeks();
+          }}
+        />
+      )}
+
       {/* Objetivos generales del proyecto (edición directa en el lugar) */}
       <section className="bg-white border border-[#E0E5E2] rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

@@ -46,6 +46,8 @@ import { PlannerNodeEditorModal } from './PlannerNodeEditorModal';
 import { PlannerProjectOverview } from './PlannerProjectOverview';
 import { PlannerQuickFieldView } from './PlannerQuickFieldView';
 import { PlannerSessionEditor } from './PlannerSessionEditor';
+import { PlannerTaskVideoControl } from './PlannerTaskVideoControl';
+import { resolveTaskExternalVideo } from './plannerLibraryBridge';
 
 export type BuilderSubView = 'overview' | 'weekly' | 'puzzle' | 'field';
 
@@ -737,6 +739,56 @@ export function PlannerBuilderView({
             </button>
           </div>
         </div>
+
+        {/* Vista visible de actividades guardadas por bloque (no solo contador) */}
+        {taskCount > 0 && (
+          <div className="mt-2.5 pt-2.5 border-t border-[#EEF1EF] space-y-2">
+            {sess.blocks
+              .filter((b) => b.tasks.length > 0)
+              .map((b) => (
+                <div key={b.id} className="space-y-1.5">
+                  <p className="text-[10.5px] font-semibold text-[#14532D] uppercase tracking-wide">
+                    {b.name}
+                    {b.durationMinutes > 0 ? ` · ${b.durationMinutes}m` : ''}
+                  </p>
+                  <div className="space-y-1.5">
+                    {b.tasks.map((task) => {
+                      const videoMeta = resolveTaskExternalVideo(task.notes, null);
+                      return (
+                        <div
+                          key={task.id}
+                          className="rounded-lg border border-[#E6ECE8] bg-[#FAFBFB] px-2.5 py-2 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <p className="text-xs font-medium text-[#131B18] leading-snug">
+                              {task.name}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-mono text-[#66756F]">
+                              {task.duration && <span>{task.duration}</span>}
+                              {task.setsReps && <span>{task.setsReps}</span>}
+                              {task.rest && <span>Pausa: {task.rest}</span>}
+                            </div>
+                          </div>
+                          {task.description && (
+                            <p className="text-[11px] text-[#43504B] line-clamp-2 leading-snug">
+                              {task.description}
+                            </p>
+                          )}
+                          {videoMeta && (
+                            <PlannerTaskVideoControl
+                              meta={videoMeta}
+                              title={task.name}
+                              compact
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
       </div>
     );
   };
@@ -1350,12 +1402,15 @@ export function PlannerBuilderView({
           nodes={seasonNodes}
           microcycles={seasonMicros}
           sessions={seasonSessions}
+          ownerId={ownerId}
           onSaveSeason={
             onSaveSeason ??
             (async () => {
               // noop fallback si se monta aislado
             })
           }
+          onSaveMicrocycle={onSaveMicrocycle}
+          onSaveSession={onSaveSession}
           onImportSeasonStages={handleImportSeasonStages}
           onCreateNode={(defaultParentId) => setNodeModal({ node: null, defaultParentId })}
           onEditNode={(node) => setNodeModal({ node, defaultParentId: node.parentId })}

@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { LibraryItem } from '../../types/library';
 import {
   DEFAULT_SESSION_BLOCK_PRESETS,
   PlanNode,
@@ -22,6 +23,9 @@ import {
   SessionBlockKind,
 } from '../../types/planner';
 import { BUILDER_LIMITS, createBuilderId } from '../../services/plannerBuilderRepository';
+import { PlannerLibraryPickerModal } from './PlannerLibraryPickerModal';
+import { PlannerTaskVideoControl } from './PlannerTaskVideoControl';
+import { mapLibraryItemToTask, resolveTaskExternalVideo } from './plannerLibraryBridge';
 
 interface PlannerSessionEditorProps {
   initialSession: PlannerSession | null;
@@ -77,6 +81,7 @@ export function PlannerSessionEditor({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [pickerBlockId, setPickerBlockId] = useState<string | null>(null);
 
   const totalBlocksMinutes = useMemo(
     () => blocks.reduce((acc, b) => acc + (Number(b.durationMinutes) || 0), 0),
@@ -174,6 +179,17 @@ export function PlannerSessionEditor({
         return { ...b, tasks: [...b.tasks, nextTask] };
       })
     );
+  };
+
+  const handleAddTaskFromLibrary = (blockId: string, item: LibraryItem) => {
+    setBlocks((prev) =>
+      prev.map((b) => {
+        if (b.id !== blockId || b.tasks.length >= BUILDER_LIMITS.maxTasksPerBlock) return b;
+        const copiedTask = mapLibraryItemToTask(item, b.tasks.length);
+        return { ...b, tasks: [...b.tasks, copiedTask] };
+      })
+    );
+    setPickerBlockId(null);
   };
 
   const handleUpdateTask = (
@@ -666,21 +682,33 @@ export function PlannerSessionEditor({
                     <div className="sm:col-span-2 flex items-center">
                       <button
                         type="button"
+                        disabled={block.tasks.length >= BUILDER_LIMITS.maxTasksPerBlock}
                         onClick={() => handleAddTask(block.id)}
-                        className="w-full px-2 py-1.5 text-xs font-medium rounded-lg border border-[#C4D9CC] bg-white text-[#14532D] hover:bg-[#E9F2EC] inline-flex items-center justify-center gap-1"
+                        className="w-full px-2 py-1.5 text-xs font-medium rounded-lg border border-[#C4D9CC] bg-white text-[#14532D] hover:bg-[#E9F2EC] inline-flex items-center justify-center gap-1 disabled:opacity-50"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        Tarea
+                        Tarea manual
                       </button>
                     </div>
-                    <input
-                      type="text"
-                      maxLength={400}
-                      value={block.objective}
-                      onChange={(e) => handleUpdateBlock(block.id, { objective: e.target.value })}
-                      placeholder="Objetivo del bloque..."
-                      className="sm:col-span-12 px-2.5 py-1.5 text-xs rounded-lg border border-[#E0E5E2] bg-white"
-                    />
+                    <div className="sm:col-span-12 flex flex-wrap items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        maxLength={400}
+                        value={block.objective}
+                        onChange={(e) => handleUpdateBlock(block.id, { objective: e.target.value })}
+                        placeholder="Objetivo del bloque..."
+                        className="flex-1 min-w-[220px] px-2.5 py-1.5 text-xs rounded-lg border border-[#E0E5E2] bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={block.tasks.length >= BUILDER_LIMITS.maxTasksPerBlock}
+                        onClick={() => setPickerBlockId(block.id)}
+                        className="min-h-[34px] px-3 py-1.5 text-xs font-medium rounded-lg bg-[#14532D] hover:bg-[#0F3F22] text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                      >
+                        <Library className="w-3.5 h-3.5" />
+                        Agregar desde Mi Biblioteca
+                      </button>
+                    </div>
                   </div>
 
                   {/* Tareas y ejercicios dentro del bloque */}
@@ -691,10 +719,21 @@ export function PlannerSessionEditor({
                           key={task.id}
                           className="rounded-lg border border-[#E0E5E2] bg-white p-3 space-y-2"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] text-[#66756F]">
-                              Tarea {tIdx + 1}
-                            </span>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-[11px] text-[#66756F]">
+                                Tarea {tIdx + 1}
+                              </span>
+                              {task.originLibraryItemId && (
+                                <span
+                                  title={`Referencia original: ${task.originLibraryItemId}`}
+                                  className="text-[10.5px] font-medium text-[#14532D] bg-[#E9F2EC] border border-[#C4D9CC] rounded px-1.5 py-0.5 inline-flex items-center gap-1"
+                                >
+                                  <Library className="w-3 h-3" />
+                                  Copia de Mi Biblioteca
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
@@ -834,17 +873,30 @@ export function PlannerSessionEditor({
                               placeholder="Materiales (conos, pecheras, balones...)"
                               className="sm:col-span-4 px-2 py-1.5 text-[11px] rounded border border-[#E0E5E2]"
                             />
-                            <input
-                              type="text"
+                            <textarea
+                              rows={2}
                               maxLength={600}
                               value={task.notes}
                               onChange={(e) =>
                                 handleUpdateTask(block.id, task.id, { notes: e.target.value })
                               }
-                              placeholder="Observaciones / variantes"
+                              placeholder="Observaciones / variantes / plataforma y enlace original"
                               className="sm:col-span-4 px-2 py-1.5 text-[11px] rounded border border-[#E0E5E2]"
                             />
                           </div>
+
+                          {(() => {
+                            const videoMeta = resolveTaskExternalVideo(task.notes, null);
+                            return videoMeta ? (
+                              <div className="pt-2 border-t border-[#EEF1EF]">
+                                <PlannerTaskVideoControl
+                                  meta={videoMeta}
+                                  title={task.name || 'Actividad'}
+                                  compact
+                                />
+                              </div>
+                            ) : null;
+                          })()}
                         </div>
                       ))}
                     </div>
@@ -873,12 +925,13 @@ export function PlannerSessionEditor({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#66756F]">
-            <div className="rounded-xl border border-[#E0E5E2] bg-[#F6F7F6] px-3 py-2.5 flex items-start gap-2">
+            <div className="rounded-xl border border-[#CFE0D5] bg-[#F4F8F5] px-3 py-2.5 flex items-start gap-2">
               <Library className="w-4 h-4 shrink-0 mt-0.5 text-[#14532D]" />
               <p>
-                <span className="font-medium text-[#131B18]">Mi Biblioteca (preparado):</span> el
-                modelo ya incluye <code className="font-mono text-[10.5px]">originLibraryItemId</code>{' '}
-                para insertar ejercicios sin modificar sus fichas originales.
+                <span className="font-medium text-[#131B18]">Mi Biblioteca conectada:</span> cada
+                ejercicio se copia de forma editable conservando{' '}
+                <code className="font-mono text-[10.5px]">originLibraryItemId</code> sin alterar tu
+                ficha original. Los videos subidos en este dispositivo quedan en IndexedDB local.
               </p>
             </div>
             <div className="rounded-xl border border-[#E0E5E2] bg-[#F6F7F6] px-3 py-2.5 flex items-start gap-2">
@@ -915,6 +968,16 @@ export function PlannerSessionEditor({
           </button>
         </div>
       </form>
+
+      {pickerBlockId && (
+        <PlannerLibraryPickerModal
+          targetBlockLabel={
+            blocks.find((b) => b.id === pickerBlockId)?.name || 'Bloque de sesión'
+          }
+          onSelect={(item) => handleAddTaskFromLibrary(pickerBlockId, item)}
+          onClose={() => setPickerBlockId(null)}
+        />
+      )}
     </div>
   );
 }
