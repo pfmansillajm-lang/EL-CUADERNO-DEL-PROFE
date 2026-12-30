@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Loader2, X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
 import {
   PLAN_NODE_KIND_LABELS,
   PlanNode,
@@ -10,6 +10,7 @@ import {
   canReparentNode,
   createBuilderId,
 } from '../../services/plannerBuilderRepository';
+import { PlannerBibliographyPanel } from './PlannerBibliographyPanel';
 
 interface PlannerNodeEditorModalProps {
   initialNode: PlanNode | null;
@@ -19,6 +20,7 @@ interface PlannerNodeEditorModalProps {
   clubId: string;
   teamId: string;
   ownerId: string;
+  cloudUid?: string | null;
   nextOrder: number;
   onSave: (node: PlanNode, isNew: boolean) => Promise<void>;
   onClose: () => void;
@@ -32,6 +34,7 @@ export function PlannerNodeEditorModal({
   clubId,
   teamId,
   ownerId,
+  cloudUid = null,
   nextOrder,
   onSave,
   onClose,
@@ -49,6 +52,9 @@ export function PlannerNodeEditorModal({
   const [description, setDescription] = useState(initialNode?.description ?? '');
   const [objectives, setObjectives] = useState(initialNode?.objectives ?? '');
   const [notes, setNotes] = useState(initialNode?.notes ?? '');
+  const [referenceDocIds, setReferenceDocIds] = useState<string[]>(
+    initialNode?.referenceDocIds ?? []
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -102,7 +108,7 @@ export function PlannerNodeEditorModal({
         order: initialNode ? initialNode.order : nextOrder,
         collapsed: initialNode?.collapsed ?? false,
         notes: notes.trim(),
-        referenceDocIds: initialNode?.referenceDocIds ?? [],
+        referenceDocIds,
         createdAt: initialNode?.createdAt ?? '',
         updatedAt: initialNode?.updatedAt ?? '',
       };
@@ -287,14 +293,18 @@ export function PlannerNodeEditorModal({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#E0E5E2] bg-[#F6F7F6] px-3.5 py-2.5 text-xs text-[#66756F] flex items-start gap-2">
-          <BookOpen className="w-4 h-4 shrink-0 mt-0.5 text-[#14532D]" />
-          <p className="leading-relaxed">
-            <span className="font-medium text-[#131B18]">Vínculo con Bibliografía preparado:</span>{' '}
-            en la siguiente etapa podrás asociar fuentes verificadas de tu biblioteca a esta pieza
-            sin modificar el motor bibliográfico.
-          </p>
-        </div>
+        <PlannerBibliographyPanel
+          cloudUid={cloudUid}
+          referenceDocIds={referenceDocIds}
+          onChangeReferenceDocIds={setReferenceDocIds}
+          context={{
+            level: 'etapa',
+            title: name.trim() || customLabel.trim(),
+            objectives,
+            notes,
+          }}
+          compact
+        />
 
         {error && (
           <p className="rounded-lg border border-[#F2D1D1] bg-[#FDF2F2] px-3.5 py-2.5 text-xs text-[#9E2A2B]">

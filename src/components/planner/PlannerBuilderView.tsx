@@ -67,6 +67,7 @@ interface PlannerBuilderViewProps {
   microcycles: PlannerMicrocycle[];
   sessions: PlannerSession[];
   ownerId: string;
+  cloudUid?: string | null;
   onSaveSeason?: (season: Season, isNew: boolean) => Promise<void>;
   onSaveNode: (node: PlanNode, isNew: boolean) => Promise<PlanNode>;
   onDeleteNode: (nodeId: string) => Promise<void>;
@@ -103,6 +104,7 @@ export function PlannerBuilderView({
   microcycles,
   sessions,
   ownerId,
+  cloudUid = null,
   onSaveSeason,
   onSaveNode,
   onDeleteNode,
@@ -1403,6 +1405,7 @@ export function PlannerBuilderView({
           microcycles={seasonMicros}
           sessions={seasonSessions}
           ownerId={ownerId}
+          cloudUid={cloudUid}
           onSaveSeason={
             onSaveSeason ??
             (async () => {
@@ -1414,6 +1417,16 @@ export function PlannerBuilderView({
           onImportSeasonStages={handleImportSeasonStages}
           onCreateNode={(defaultParentId) => setNodeModal({ node: null, defaultParentId })}
           onEditNode={(node) => setNodeModal({ node, defaultParentId: node.parentId })}
+          onEditMicrocycle={(micro) =>
+            setMicroModal({ micro, defaultParentNodeId: micro.parentNodeId })
+          }
+          onEditSession={(session) =>
+            setSessionModal({
+              session,
+              defaultMicrocycleId: session.microcycleId,
+              defaultParentNodeId: session.parentNodeId,
+            })
+          }
           onCreateMicrocycle={(defaultParentNodeId) =>
             setMicroModal({ micro: null, defaultParentNodeId })
           }
@@ -1958,6 +1971,7 @@ export function PlannerBuilderView({
           clubId={activeSeason.clubId}
           teamId={activeSeason.teamId}
           ownerId={ownerId}
+          cloudUid={cloudUid}
           nextOrder={seasonNodes.filter((n) => n.parentId === nodeModal.defaultParentId).length}
           onSave={async (n, isNew) => {
             await onSaveNode(n, isNew);
@@ -1975,6 +1989,7 @@ export function PlannerBuilderView({
           clubId={activeSeason.clubId}
           teamId={activeSeason.teamId}
           ownerId={ownerId}
+          cloudUid={cloudUid}
           nextNumber={nextMicroNumber}
           nextOrder={
             seasonMicros.filter((m) => m.parentNodeId === microModal.defaultParentNodeId).length
@@ -1997,6 +2012,7 @@ export function PlannerBuilderView({
           clubId={activeSeason.clubId}
           teamId={activeSeason.teamId}
           ownerId={ownerId}
+          cloudUid={cloudUid}
           nextOrder={
             sessionModal.defaultMicrocycleId
               ? seasonSessions.filter((s) => s.microcycleId === sessionModal.defaultMicrocycleId)

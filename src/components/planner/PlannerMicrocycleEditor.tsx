@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  BookOpen,
   Calendar,
   Loader2,
   Plus,
@@ -19,6 +18,7 @@ import {
   PlannerMicrocycle,
 } from '../../types/planner';
 import { BUILDER_LIMITS, createBuilderId } from '../../services/plannerBuilderRepository';
+import { PlannerBibliographyPanel } from './PlannerBibliographyPanel';
 
 interface PlannerMicrocycleEditorProps {
   initialMicrocycle: PlannerMicrocycle | null;
@@ -28,6 +28,7 @@ interface PlannerMicrocycleEditorProps {
   clubId: string;
   teamId: string;
   ownerId: string;
+  cloudUid?: string | null;
   nextNumber: number;
   nextOrder: number;
   onSave: (micro: PlannerMicrocycle, isNew: boolean) => Promise<void>;
@@ -60,6 +61,7 @@ export function PlannerMicrocycleEditor({
   clubId,
   teamId,
   ownerId,
+  cloudUid = null,
   nextNumber,
   nextOrder,
   onSave,
@@ -93,6 +95,9 @@ export function PlannerMicrocycleEditor({
   const [matchInfo, setMatchInfo] = useState(initialMicrocycle?.matchInfo ?? '');
   const [notes, setNotes] = useState(initialMicrocycle?.notes ?? '');
   const [days, setDays] = useState<MicrocycleDay[]>(initialMicrocycle?.days ?? []);
+  const [referenceDocIds, setReferenceDocIds] = useState<string[]>(
+    initialMicrocycle?.referenceDocIds ?? []
+  );
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -190,7 +195,7 @@ export function PlannerMicrocycleEditor({
         matchInfo: matchInfo.trim(),
         notes: notes.trim(),
         days: days.map((d, idx) => ({ ...d, order: idx })),
-        referenceDocIds: initialMicrocycle?.referenceDocIds ?? [],
+        referenceDocIds,
         collapsed: initialMicrocycle?.collapsed ?? false,
         createdAt: initialMicrocycle?.createdAt ?? '',
         updatedAt: initialMicrocycle?.updatedAt ?? '',
@@ -583,14 +588,27 @@ export function PlannerMicrocycleEditor({
           />
         </div>
 
-        <div className="rounded-xl border border-[#E0E5E2] bg-[#F6F7F6] px-3.5 py-2.5 text-xs text-[#66756F] flex items-start gap-2">
-          <BookOpen className="w-4 h-4 shrink-0 mt-0.5 text-[#14532D]" />
-          <p className="leading-relaxed">
-            <span className="font-medium text-[#131B18]">Referencias bibliográficas:</span> el
-            vínculo con tus fuentes verificadas de Bibliografía está preparado en el modelo para la
-            próxima etapa sin alterar tus documentos actuales.
-          </p>
-        </div>
+        <PlannerBibliographyPanel
+          cloudUid={cloudUid}
+          referenceDocIds={referenceDocIds}
+          onChangeReferenceDocIds={setReferenceDocIds}
+          context={{
+            level: 'semana',
+            title: name.trim() || `Semana ${number}`,
+            objectives: [
+              physicalObjectives,
+              technicalObjectives,
+              tacticalObjectives,
+              complementaryObjectives,
+            ]
+              .filter(Boolean)
+              .join('. '),
+            physicalContent: physicalObjectives,
+            technicalContent: technicalObjectives,
+            tacticalContent: tacticalObjectives,
+            notes,
+          }}
+        />
 
         {error && (
           <p className="rounded-lg border border-[#F2D1D1] bg-[#FDF2F2] px-3.5 py-2.5 text-xs text-[#9E2A2B]">

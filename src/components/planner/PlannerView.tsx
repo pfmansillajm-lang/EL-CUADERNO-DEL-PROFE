@@ -583,6 +583,7 @@ export function PlannerView({ profile, onNavigate }: PlannerViewProps) {
           microcycles={microcycles}
           sessions={sessions}
           ownerId={ownerId}
+          cloudUid={cloudUid}
           initialSubView={projectInitialView}
           onSaveSeason={handleSaveSeason}
           onSaveNode={handleSaveNode}

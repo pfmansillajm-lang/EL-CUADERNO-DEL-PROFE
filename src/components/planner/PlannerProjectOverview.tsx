@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
+  BookOpen,
   CalendarRange,
   Check,
   ExternalLink,
@@ -10,10 +12,13 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RefreshCw,
+  Sparkles,
   Target,
   X,
 } from 'lucide-react';
 import { Season } from '../../types/domain';
+import { KnowledgeAiQueryResponse, KnowledgeCitation, KnowledgeDocument } from '../../types/knowledge';
 import {
   PlanNode,
   PlannerMicrocycle,
@@ -27,6 +32,11 @@ import {
 } from '../../data/alsina2027PlanData';
 import { PLANNER_LIMITS } from '../../services/plannerRepository';
 import { PlannerAlsinaImportModal } from './PlannerAlsinaImportModal';
+import {
+  MAX_CONTEXTUAL_QUERY_DOCS,
+  loadBibliographyCatalogOnDemand,
+  runContextualBibliographyQuery,
+} from './plannerBibliographyHelper';
 
 interface PlannerProjectOverviewProps {
   season: Season;
@@ -34,12 +44,15 @@ interface PlannerProjectOverviewProps {
   microcycles: PlannerMicrocycle[];
   sessions: PlannerSession[];
   ownerId?: string;
+  cloudUid?: string | null;
   onSaveSeason: (season: Season, isNew: boolean) => Promise<void>;
   onSaveMicrocycle?: (micro: PlannerMicrocycle, isNew: boolean) => Promise<PlannerMicrocycle>;
   onSaveSession?: (session: PlannerSession, isNew: boolean) => Promise<PlannerSession>;
   onImportSeasonStages: () => Promise<void>;
   onCreateNode: (defaultParentId: string) => void;
   onEditNode: (node: PlanNode) => void;
+  onEditMicrocycle?: (micro: PlannerMicrocycle) => void;
+  onEditSession?: (session: PlannerSession) => void;
   onCreateMicrocycle: (defaultParentNodeId: string) => void;
   onCreateSession: (defaultMicrocycleId: string, defaultParentNodeId: string) => void;
   onGoToWeeks: () => void;
@@ -58,12 +71,15 @@ export function PlannerProjectOverview({
   microcycles,
   sessions,
   ownerId = 'owner-local',
+  cloudUid = null,
   onSaveSeason,
   onSaveMicrocycle,
   onSaveSession,
   onImportSeasonStages,
   onCreateNode,
   onEditNode,
+  onEditMicrocycle,
+  onEditSession,
   onCreateMicrocycle,
   onCreateSession,
   onGoToWeeks,
@@ -76,6 +92,18 @@ export function PlannerProjectOverview({
   const [savingSeason, setSavingSeason] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [showAlsinaImport, setShowAlsinaImport] = useState(false);
+
+  // Bibliografía agregada del proyecto (carga bajo demanda, cero lectura anticipada de chunks)
+  const [bibCatalogLoaded, setBibCatalogLoaded] = useState(false);
+  const [bibCatalogLoading, setBibCatalogLoading] = useState(false);
+  const [bibCatalogError, setBibCatalogError] = useState('');
+  const [bibDocs, setBibDocs] = useState<KnowledgeDocument[]>([]);
+  const [bibAiOpen, setBibAiOpen] = useState(false);
+  const [bibQuestion, setBibQuestion] = useState('');
+  const [bibAiBusy, setBibAiBusy] = useState(false);
+  const [bibAiError, setBibAiError] = useState('');
+  const [bibAiResponse, setBibAiResponse] = useState<KnowledgeAiQueryResponse | null>(null);
+  const [bibLastSignature, setBibLastSignature] = useState('');
 
   const showAlsinaCard = isAlsina2027Project(season);
   const alsinaStatus = showAlsinaCard
@@ -98,6 +126,164 @@ export function PlannerProjectOverview({
       return a.order - b.order;
     })
     .slice(0, 6);
+
+  const projectRefs = useMemo(() => {
+    const map = new Map<
+      string,
+      Array<{ key: string; label: string; kind: string; onJump?: () => void }>
+    >();
+    const add = (
+      docId: string,
+      entry: { key: string; label: string; kind: string; onJump?: () => void }
+    ) => {
+      const list = map.get(docId) ?? [];
+      list.push(entry);
+      map.set(docId, list);
+    };
+
+    for (const node of nodes) {
+      for (const docId of node.referenceDocIds ?? []) {
+        add(docId, {
+          key: `node-${node.id}`,
+          label: node.name,
+          kind: node.customLabel || 'Etapa',
+          onJump: () => onEditNode(node),
+        });
+      }
+    }
+    for (const micro of microcycles) {
+      for (const docId of micro.referenceDocIds ?? []) {
+        add(docId, {
+          key: `micro-${micro.id}`,
+          label: micro.name || `Semana ${micro.number}`,
+          kind: `Sem. ${micro.number}`,
+          onJump: onEditMicrocycle ? () => onEditMicrocycle(micro) : undefined,
+        });
+      }
+    }
+    for (const sess of sessions) {
+      for (const docId of sess.referenceDocIds ?? []) {
+        add(docId, {
+          key: `sess-${sess.id}`,
+          label: sess.name,
+          kind: 'Sesión',
+          onJump: onEditSession ? () => onEditSession(sess) : undefined,
+        });
+      }
+    }
+    return map;
+  }, [nodes, microcycles, sessions, onEditNode, onEditMicrocycle, onEditSession]);
+
+  const projectRefIds = useMemo(() => Array.from(projectRefs.keys()), [projectRefs]);
+
+  const bibDocsById = useMemo(() => {
+    const map = new Map<string, KnowledgeDocument>();
+    for (const d of bibDocs) map.set(d.id, d);
+    return map;
+  }, [bibDocs]);
+
+  const ensureProjectBibCatalog = async (): Promise<KnowledgeDocument[]> => {
+    if (!cloudUid) {
+      setBibCatalogError(
+        'Conectá tu cuenta de Google en el Planificador para consultar los títulos de tu Biblioteca de conocimiento.'
+      );
+      return [];
+    }
+    setBibCatalogLoading(true);
+    setBibCatalogError('');
+    try {
+      const res = await loadBibliographyCatalogOnDemand(cloudUid);
+      setBibDocs(res.documents);
+      setBibCatalogLoaded(true);
+      return res.documents;
+    } catch (err) {
+      setBibCatalogError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo cargar el catálogo de la Biblioteca de conocimiento.'
+      );
+      return [];
+    } finally {
+      setBibCatalogLoading(false);
+    }
+  };
+
+  const projectBibSignature = useMemo(
+    () =>
+      JSON.stringify({
+        refs: projectRefIds,
+        title: season.name,
+        objectives: season.generalObjectives,
+      }),
+    [projectRefIds, season.name, season.generalObjectives]
+  );
+
+  const bibResponseIsStale = Boolean(bibAiResponse && bibLastSignature !== projectBibSignature);
+
+  const handleRunProjectBibQuery = async () => {
+    if (!cloudUid) {
+      setBibAiError('Conectá tu cuenta de Google para consultar tu bibliografía con IA.');
+      return;
+    }
+    setBibAiBusy(true);
+    setBibAiError('');
+    try {
+      const available = bibCatalogLoaded ? bibDocs : await ensureProjectBibCatalog();
+      const linkedDocs = projectRefIds
+        .map((id) => available.find((d) => d.id === id))
+        .filter((d): d is KnowledgeDocument => Boolean(d));
+      if (linkedDocs.length === 0) {
+        setBibAiError(
+          'No se encontraron documentos vinculados accesibles en el catálogo actual. Vinculá documentos desde una etapa, semana o sesión.'
+        );
+        return;
+      }
+      const response = await runContextualBibliographyQuery({
+        uid: cloudUid,
+        selectedDocuments: linkedDocs,
+        context: {
+          level: 'proyecto',
+          title: season.name,
+          objectives: season.generalObjectives,
+          notes: season.notes,
+        },
+        customQuestion: bibQuestion,
+      });
+      setBibAiResponse(response);
+      setBibLastSignature(projectBibSignature);
+    } catch (err) {
+      setBibAiError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo completar la consulta bibliográfica del proyecto.'
+      );
+    } finally {
+      setBibAiBusy(false);
+    }
+  };
+
+  const renderCitation = (cit: KnowledgeCitation, key: string) => (
+    <div key={key} className="rounded-lg border border-[#E0E5E2] bg-white p-2.5 space-y-1 text-xs">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-semibold text-[#131B18] leading-snug">
+          {cit.title}
+          {cit.author ? <span className="font-normal text-[#43504B]"> — {cit.author}</span> : null}
+        </p>
+        <span className="font-mono text-[10.5px] text-[#14532D] shrink-0">
+          {cit.page ? `Pág. ${cit.page}` : 'Sin página'}
+        </span>
+      </div>
+      {cit.excerpt && (
+        <div className="border-l-2 border-[#C4D9CC] pl-2 space-y-0.5">
+          <p className="text-[10px] font-medium uppercase tracking-wide text-[#66756F]">
+            Extracto / referencia de la fuente
+          </p>
+          <p className="text-[11px] text-[#43504B] leading-relaxed">{cit.excerpt}</p>
+        </div>
+      )}
+      {cit.note && <p className="text-[11px] text-[#66756F] leading-snug">{cit.note}</p>}
+    </div>
+  );
 
   const startEditingObjectives = () => {
     setObjectivesDraft(season.generalObjectives);
@@ -605,6 +791,272 @@ export function PlannerProjectOverview({
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Bibliografía y fundamentación agregada del proyecto */}
+      <section className="bg-white border border-[#E0E5E2] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <h3 className="font-display font-bold text-lg text-[#131B18] flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#14532D] shrink-0" aria-hidden="true" />
+              Bibliografía y fundamentación ({projectRefIds.length})
+            </h3>
+            <p className="text-xs text-[#66756F]">
+              Vista consolidada de los documentos vinculados en las etapas, semanas y sesiones de
+              este proyecto. Los vínculos se guardan en cada nivel sin modificar las reglas de
+              seguridad existentes.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {projectRefIds.length > 0 && !bibCatalogLoaded && cloudUid && (
+              <button
+                type="button"
+                disabled={bibCatalogLoading}
+                onClick={() => void ensureProjectBibCatalog()}
+                className="min-h-[36px] px-3 rounded-lg border border-[#CFE0D5] bg-white hover:border-[#14532D] text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${bibCatalogLoading ? 'animate-spin' : ''}`} />
+                Ver títulos
+              </button>
+            )}
+            {projectRefIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setBibAiOpen((v) => !v)}
+                className="min-h-[36px] px-3.5 rounded-lg border border-[#C4D9CC] bg-[#E9F2EC] hover:bg-[#DCE9E0] text-[#14532D] text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                Consultar con IA
+              </button>
+            )}
+          </div>
+        </div>
+
+        {bibCatalogError && (
+          <p className="text-xs text-[#9E2A2B] bg-[#FDF2F2] border border-[#F2D1D1] rounded-lg px-3 py-2">
+            {bibCatalogError}
+          </p>
+        )}
+
+        {projectRefIds.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#CBD3CE] bg-[#F6F7F6] p-4 space-y-2.5 text-xs text-[#43504B]">
+            <p>
+              Todavía no vinculaste documentos de tu Biblioteca de conocimiento a este proyecto.
+              Podés vincular fuentes abriendo cualquier etapa, semana o sesión.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {rootNodes.slice(0, 2).map((node) => (
+                <button
+                  key={node.id}
+                  type="button"
+                  onClick={() => onEditNode(node)}
+                  className="min-h-[32px] px-2.5 rounded-lg border border-[#E0E5E2] bg-white hover:border-[#14532D] hover:text-[#14532D] text-[11px] font-medium"
+                >
+                  Vincular en {node.name}
+                </button>
+              ))}
+              {sortedMicros[0] && onEditMicrocycle && (
+                <button
+                  type="button"
+                  onClick={() => onEditMicrocycle(sortedMicros[0])}
+                  className="min-h-[32px] px-2.5 rounded-lg border border-[#E0E5E2] bg-white hover:border-[#14532D] hover:text-[#14532D] text-[11px] font-medium"
+                >
+                  Vincular en Semana #{sortedMicros[0].number}
+                </button>
+              )}
+              {upcomingSessions[0] && onEditSession && (
+                <button
+                  type="button"
+                  onClick={() => onEditSession(upcomingSessions[0])}
+                  className="min-h-[32px] px-2.5 rounded-lg border border-[#E0E5E2] bg-white hover:border-[#14532D] hover:text-[#14532D] text-[11px] font-medium"
+                >
+                  Vincular en {upcomingSessions[0].name}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {projectRefIds.map((docId) => {
+              const doc = bibDocsById.get(docId);
+              const usages = projectRefs.get(docId) ?? [];
+              return (
+                <li
+                  key={docId}
+                  className="rounded-xl border border-[#DCE8E0] bg-[#F4F8F5] px-3.5 py-2.5 space-y-1.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[#131B18] leading-snug">
+                      {doc ? doc.title : `Documento vinculado (${docId})`}
+                    </p>
+                    {doc ? (
+                      <p className="text-[11px] text-[#66756F]">
+                        {doc.author || 'Autor no especificado'}
+                        {doc.year ? ` · ${doc.year}` : ''} ·{' '}
+                        {doc.group === 'original' ? 'Fuente original' : 'Apunte elaborado'}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[#66756F]">
+                        {bibCatalogLoaded
+                          ? 'No encontrado en el catálogo actual (se conserva el vínculo guardado).'
+                          : 'Pulsá «Ver títulos» para consultar sus metadatos sin cargar fragmentos.'}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {usages.map((u) =>
+                      u.onJump ? (
+                        <button
+                          key={u.key}
+                          type="button"
+                          onClick={u.onJump}
+                          className="px-2 py-0.5 rounded-md border border-[#CFE0D5] bg-white hover:border-[#14532D] text-[11px] text-[#14532D] font-medium"
+                        >
+                          {u.kind}: {u.label}
+                        </button>
+                      ) : (
+                        <span
+                          key={u.key}
+                          className="px-2 py-0.5 rounded-md border border-[#E0E5E2] bg-white text-[11px] text-[#43504B]"
+                        >
+                          {u.kind}: {u.label}
+                        </span>
+                      )
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {bibAiOpen && projectRefIds.length > 0 && (
+          <div className="rounded-xl border border-[#C4D9CC] bg-[#FAFBFB] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#131B18] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#14532D]" />
+                Consulta bibliográfica contextual del proyecto
+              </p>
+              <button
+                type="button"
+                onClick={() => setBibAiOpen(false)}
+                aria-label="Cerrar consulta bibliográfica del proyecto"
+                className="p-1 rounded text-[#66756F] hover:text-[#131B18]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[11px] text-[#66756F]">
+              Consulta bajo demanda los fragmentos de los{' '}
+              <strong>{Math.min(projectRefIds.length, MAX_CONTEXTUAL_QUERY_DOCS)}</strong> documentos
+              vinculados mediante <code className="font-mono">/api/bibliography/query</code> (modo
+              estándar).
+            </p>
+            {projectRefIds.length > MAX_CONTEXTUAL_QUERY_DOCS && (
+              <p className="text-[11px] text-[#5B3B08] bg-[#FAF5EB] border border-[#EADBBF] rounded-lg px-3 py-2 flex items-start gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#7A4F0B]" />
+                <span>
+                  Este proyecto tiene {projectRefIds.length} documentos vinculados. Por límite de
+                  consulta, solo se analizarán los primeros{' '}
+                  <strong>{MAX_CONTEXTUAL_QUERY_DOCS}</strong>.
+                </span>
+              </p>
+            )}
+            <textarea
+              rows={2}
+              maxLength={350}
+              value={bibQuestion}
+              onChange={(e) => setBibQuestion(e.target.value)}
+              placeholder="Pregunta sobre los objetivos generales o criterios de la pretemporada (opcional)..."
+              className="w-full px-3 py-2 text-xs rounded-lg border border-[#E0E5E2] bg-white"
+            />
+            <button
+              type="button"
+              disabled={bibAiBusy || !cloudUid}
+              onClick={() => void handleRunProjectBibQuery()}
+              className="min-h-[34px] px-3.5 rounded-lg bg-[#14532D] hover:bg-[#0F3F22] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {bibAiBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              {bibAiBusy ? 'Consultando documentos...' : 'Consultar bibliografía del proyecto'}
+            </button>
+
+            {bibAiError && (
+              <p className="text-xs text-[#9E2A2B] bg-[#FDF2F2] border border-[#F2D1D1] rounded-lg px-3 py-2">
+                {bibAiError}
+              </p>
+            )}
+
+            {bibAiResponse && (
+              <div className="space-y-3 pt-2 border-t border-[#E0E5E2]">
+                {bibResponseIsStale && (
+                  <div className="rounded-lg border border-[#EADBBF] bg-[#FAF5EB] px-3 py-2 text-[11px] text-[#5B3B08] flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#7A4F0B]" />
+                    <span>
+                      Los documentos vinculados o los objetivos cambiaron después de esta consulta.
+                      Volvé a consultar para actualizar los hallazgos.
+                    </span>
+                  </div>
+                )}
+                {bibAiResponse.insufficientEvidenceWarning && (
+                  <div className="rounded-lg border border-[#EADBBF] bg-[#FAF5EB] px-3 py-2 text-xs text-[#5B3B08] flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#7A4F0B]" />
+                    <span>{bibAiResponse.insufficientEvidenceWarning}</span>
+                  </div>
+                )}
+                {bibAiResponse.answerSummary && (
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold text-[#14532D]">
+                      Resumen contextual (generado por IA a partir de los fragmentos recuperados)
+                    </p>
+                    <p className="text-xs text-[#131B18] leading-relaxed whitespace-pre-wrap">
+                      {bibAiResponse.answerSummary}
+                    </p>
+                  </div>
+                )}
+                {bibAiResponse.originalSourceFindings.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-[#131B18]">
+                      Lo que expresan las fuentes originales (
+                      {bibAiResponse.originalSourceFindings.length})
+                    </p>
+                    <div className="space-y-1.5">
+                      {bibAiResponse.originalSourceFindings.map((cit, i) =>
+                        renderCitation(cit, `proj-orig-${cit.documentId}-${i}`)
+                      )}
+                    </div>
+                  </div>
+                )}
+                {bibAiResponse.elaboratedNotesFindings.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-semibold text-[#43504B]">
+                      Apuntes elaborados / NotebookLM (
+                      {bibAiResponse.elaboratedNotesFindings.length})
+                    </p>
+                    <div className="space-y-1.5">
+                      {bibAiResponse.elaboratedNotesFindings.map((cit, i) =>
+                        renderCitation(cit, `proj-elab-${cit.documentId}-${i}`)
+                      )}
+                    </div>
+                  </div>
+                )}
+                {bibAiResponse.aiSynthesis && (
+                  <div className="rounded-lg border border-[#DCE8E0] bg-[#F4F8F5] p-3 space-y-1">
+                    <p className="text-[11px] font-semibold text-[#14532D]">
+                      Síntesis e interpretación de IA (separada de la fuente textual)
+                    </p>
+                    <p className="text-xs text-[#131B18] leading-relaxed whitespace-pre-wrap">
+                      {bibAiResponse.aiSynthesis}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </div>

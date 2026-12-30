@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  BookOpen,
   Copy,
   Layers,
   Library,
@@ -23,6 +22,7 @@ import {
   SessionBlockKind,
 } from '../../types/planner';
 import { BUILDER_LIMITS, createBuilderId } from '../../services/plannerBuilderRepository';
+import { PlannerBibliographyPanel } from './PlannerBibliographyPanel';
 import { PlannerLibraryPickerModal } from './PlannerLibraryPickerModal';
 import { PlannerTaskVideoControl } from './PlannerTaskVideoControl';
 import { mapLibraryItemToTask, resolveTaskExternalVideo } from './plannerLibraryBridge';
@@ -37,6 +37,7 @@ interface PlannerSessionEditorProps {
   clubId: string;
   teamId: string;
   ownerId: string;
+  cloudUid?: string | null;
   nextOrder: number;
   onSave: (session: PlannerSession, isNew: boolean) => Promise<void>;
   onClose: () => void;
@@ -52,6 +53,7 @@ export function PlannerSessionEditor({
   clubId,
   teamId,
   ownerId,
+  cloudUid = null,
   nextOrder,
   onSave,
   onClose,
@@ -78,6 +80,9 @@ export function PlannerSessionEditor({
   const [volume, setVolume] = useState(initialSession?.volume ?? '');
   const [notes, setNotes] = useState(initialSession?.notes ?? '');
   const [blocks, setBlocks] = useState<PlannerSessionBlock[]>(initialSession?.blocks ?? []);
+  const [referenceDocIds, setReferenceDocIds] = useState<string[]>(
+    initialSession?.referenceDocIds ?? []
+  );
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -302,7 +307,7 @@ export function PlannerSessionEditor({
             order: tIdx,
           })),
         })),
-        referenceDocIds: initialSession?.referenceDocIds ?? [],
+        referenceDocIds,
         createdAt: initialSession?.createdAt ?? '',
         updatedAt: initialSession?.updatedAt ?? '',
       };
@@ -924,24 +929,32 @@ export function PlannerSessionEditor({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#66756F]">
-            <div className="rounded-xl border border-[#CFE0D5] bg-[#F4F8F5] px-3 py-2.5 flex items-start gap-2">
-              <Library className="w-4 h-4 shrink-0 mt-0.5 text-[#14532D]" />
-              <p>
-                <span className="font-medium text-[#131B18]">Mi Biblioteca conectada:</span> cada
-                ejercicio se copia de forma editable conservando{' '}
-                <code className="font-mono text-[10.5px]">originLibraryItemId</code> sin alterar tu
-                ficha original. Los videos subidos en este dispositivo quedan en IndexedDB local.
-              </p>
-            </div>
-            <div className="rounded-xl border border-[#E0E5E2] bg-[#F6F7F6] px-3 py-2.5 flex items-start gap-2">
-              <BookOpen className="w-4 h-4 shrink-0 mt-0.5 text-[#14532D]" />
-              <p>
-                <span className="font-medium text-[#131B18]">Bibliografía (preparado):</span> esta
-                sesión podrá asociarse a fuentes documentales seleccionadas en la próxima etapa.
-              </p>
-            </div>
+          <div className="rounded-xl border border-[#CFE0D5] bg-[#F4F8F5] px-3 py-2.5 flex items-start gap-2 text-xs text-[#66756F]">
+            <Library className="w-4 h-4 shrink-0 mt-0.5 text-[#14532D]" />
+            <p>
+              <span className="font-medium text-[#131B18]">Mi Biblioteca conectada:</span> cada
+              ejercicio se copia de forma editable conservando{' '}
+              <code className="font-mono text-[10.5px]">originLibraryItemId</code> sin alterar tu
+              ficha original. Los videos subidos en este dispositivo quedan en IndexedDB local.
+            </p>
           </div>
+
+          <PlannerBibliographyPanel
+            cloudUid={cloudUid}
+            referenceDocIds={referenceDocIds}
+            onChangeReferenceDocIds={setReferenceDocIds}
+            context={{
+              level: 'sesion',
+              title: name.trim(),
+              objectives,
+              physicalContent,
+              technicalContent,
+              tacticalContent,
+              notes,
+            }}
+            sessionBlocks={blocks}
+            onAcceptLibrarySuggestion={handleAddTaskFromLibrary}
+          />
         </div>
 
         {error && (
